@@ -17,7 +17,10 @@ def test_actual_controller_simulation(monkeypatch, model_name, joints):
         pytest.skip("Set RAT_TEST_CONTROLLERS=1 with controller simulation dependencies")
     rclpy = pytest.importorskip("rclpy")
     pytest.importorskip("control_msgs.action")
-    root = Path(os.environ.get("RAT_CONTROLLER_ROOT", str(Path.home() / "Documents")))
+    declared = os.environ.get("RAT_CONTROLLER_ROOT")
+    if not declared:
+        pytest.fail("Set RAT_CONTROLLER_ROOT to the checked-out controller repositories")
+    root = Path(declared)
     sys.path.insert(0, str(root / f"{model_name}_control"))
     package = f"{model_name}_control"
     RobotModel = importlib.import_module(package + ".model").RobotModel

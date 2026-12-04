@@ -58,10 +58,12 @@ python3 -m venv .venv
 
 ## 第一次运行：仿真 + SpaceMouse
 
+设置 `RAT_CONTROLLER_ROOT` 为包含控制器仓库的目录；作为工位子模块使用时指向
+工位的 `third_party`。不会搜索用户的 Documents 目录。
 终端一启动 Nero 仿真控制器。其环境安装步骤见 Nero 仓库：
 
 ```bash
-cd ~/Documents/nero_control
+cd "$RAT_CONTROLLER_ROOT/nero_control"
 source scripts/env.sh
 export ROS_DOMAIN_ID=42
 python -m nero_control --backend sim --ros --ros-namespace /nero --port 18089
@@ -70,7 +72,7 @@ python -m nero_control --backend sim --ros --ros-namespace /nero --port 18089
 终端二启动工具。双方须使用相同的 `ROS_DOMAIN_ID`、兼容的 RMW 和可通信的网络：
 
 ```bash
-cd ~/Documents/robot_application_toolkit
+cd /path/to/robot_application_toolkit
 source /opt/ros/humble/setup.bash
 source install/setup.bash
 export ROS_DOMAIN_ID=42
@@ -107,7 +109,8 @@ python -m ruff format --check .
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q
 
 # 可选：使用两款本地控制器的仿真依赖，始终只创建 SimulationBackend
-source ~/Documents/nero_control/scripts/env.sh
+export RAT_CONTROLLER_ROOT=/path/to/controller/checkouts
+source "$RAT_CONTROLLER_ROOT/nero_control/scripts/env.sh"
 RAT_TEST_CONTROLLERS=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q
 ```
 
