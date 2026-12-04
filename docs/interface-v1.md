@@ -131,3 +131,13 @@ HTTP 与 ROS 均要求已有有效租约；ROS 保留实例核对、请求期限
 试验完成仍须显式恢复或采用。采用请求携带试验 ID、完整目标增益及原生身份，
 只有控制器验证完整试验及后续观察才可解除锁；客户端接受响应不代表已完成复核，
 更不代表硬件精度、接触或生产任务验收。
+
+## 可选局部保持参考
+
+`hold_reference(action, native_identity, expected_actuator_target, excursion_limit_rad=0.15)`
+显式转发 `capture` 或 `clear`。可选关键字 `recenter_integral` 必须为六个严格布尔值，
+省略时不增加请求字段，兼容原接口；使用前核对控制器声明
+`experimental_hold_reference_integral_recenter`。选定轴已有积分转入局部支撑参考，
+残余积分归零；实际保持目标不变。控制器负责静止、所有权、补偿边界和持久化事务。
+客户端不自动调用、重试、复位或授予运动成功，丢失响应后只读核对参考修订及操作上下文。
+ROS 沿用相同租约、实例与去重语义，不回退 HTTP；该选项不是所有机器人必需的能力。

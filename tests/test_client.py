@@ -59,6 +59,29 @@ def test_client_has_no_connect_or_close_side_effects(endpoint):
     assert [c[:2] for c in calls] == [("GET", "/api/info"), ("GET", "/api/state")]
 
 
+def test_optional_integral_recenter_preserves_legacy_wire_request(endpoint):
+    client, calls = endpoint
+    client.hold_reference("capture", {"pid": 1}, [0.0] * 6)
+    legacy = dict(
+        action="capture",
+        native_identity={"pid": 1},
+        expected_actuator_target=[0.0] * 6,
+        excursion_limit_rad=0.15,
+    )
+    assert calls[-1] == ("POST", "/api/experimental/hold-reference", legacy)
+    axes = [False, False, True, False, False, False]
+    client.hold_reference("capture", {"pid": 1}, [0.0] * 6, recenter_integral=axes)
+    assert calls[-1] == (
+        "POST",
+        "/api/experimental/hold-reference",
+        dict(legacy, recenter_integral=axes),
+    )
+    for bad in (True, [], [False] * 5, [0] * 6, ["false"] * 6):
+        with pytest.raises(ValueError, match="six booleans"):
+            client.hold_reference("capture", {"pid": 1}, [0.0] * 6, recenter_integral=bad)
+    assert len(calls) == 2
+
+
 def test_optional_settings_are_explicit_and_revision_guarded(endpoint):
     client, calls = endpoint
     client.settings()

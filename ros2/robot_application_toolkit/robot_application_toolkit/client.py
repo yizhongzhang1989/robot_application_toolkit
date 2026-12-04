@@ -129,9 +129,24 @@ class RobotClient:
         )
 
     def hold_reference(
-        self, action, native_identity, expected_actuator_target, excursion_limit_rad=0.15
+        self,
+        action,
+        native_identity,
+        expected_actuator_target,
+        excursion_limit_rad=0.15,
+        *,
+        recenter_integral=None,
     ):
         """Explicit local support reference; acceptance never means achieved motion accuracy."""
+        options = {}
+        if recenter_integral is not None:
+            if (
+                not isinstance(recenter_integral, (list, tuple))
+                or len(recenter_integral) != 6
+                or any(type(value) is not bool for value in recenter_integral)
+            ):
+                raise ValueError("Integral recenter axes require six booleans")
+            options["recenter_integral"] = list(recenter_integral)
         return self._request(
             "POST",
             "experimental/hold-reference",
@@ -140,6 +155,7 @@ class RobotClient:
                 native_identity=native_identity,
                 expected_actuator_target=list(expected_actuator_target),
                 excursion_limit_rad=excursion_limit_rad,
+                **options,
             ),
         )
 

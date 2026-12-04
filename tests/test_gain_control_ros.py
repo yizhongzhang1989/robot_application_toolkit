@@ -81,6 +81,18 @@ def test_optional_gain_operations_use_ros_with_no_http_fallback(monkeypatch):
                 excursion_limit_rad=0.01,
             ),
         )
+        axes = [False, False, True, False, False, False]
+        client.hold_reference("capture", identity, [0.0] * 6, recenter_integral=axes)
+        assert calls[-1] == (
+            "hold_reference",
+            dict(
+                action="capture",
+                native_identity=identity,
+                expected_actuator_target=[0.0] * 6,
+                excursion_limit_rad=0.15,
+                recenter_integral=axes,
+            ),
+        )
     finally:
         client.close()
         executor.shutdown()
