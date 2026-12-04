@@ -20,6 +20,9 @@ flowchart TB
 - `Joy → TwistStamped` 遥操：100 Hz、死区、按偏转比例控制速度、回中停止、过期输入拒绝和超时处理。
 - 使用现有 `/servo_twist` 接口；切换机器人只改命名空间，不导入厂商 SDK。
 - 独立 Python HTTP 客户端，支持状态、使能、停止、实时目标、轨迹及等待任务完成。
+- 原生 ROS 控制客户端和服务适配器：租约、参数修订、坐标、运动与恢复统一通过
+  `robot_application_interfaces/srv/Control`，支持实例隔离、截止时间和请求去重，
+  无 HTTP 回退；接入契约见 [interface-v1](docs/interface-v1.md)。
 - `robot_check` 只读检查 API v1 快照；测试覆盖六轴和七轴真实控制器的仿真后端。
 - [3dconnexion_ros2](https://github.com/yizhongzhang1989/3dconnexion_ros2) 作为固定版本 submodule，保留原接口和源码。
 

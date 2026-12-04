@@ -1,0 +1,15 @@
+# Versioned transaction, not a real-time servo stream. No implicit retries.
+uint32 schema_version
+string request_id
+string server_instance
+string operation
+string payload_json
+string control_token
+float64 deadline_unix
+---
+string server_instance
+string request_id
+bool success
+string code
+string result_json
+string message

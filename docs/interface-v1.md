@@ -6,6 +6,28 @@
 
 ## ROS 2 必需接口
 
+当前扩展提供 `N/control`（`robot_application_interfaces/srv/Control`）：原生 ROS 租约、
+参数、坐标、运动接受与终态查询；不经 HTTP 转发。`RosRobotClient(namespace=N)` 的
+所有方法使用 ROS，旧 `(url, namespace)` 签名中的 URL 仅为兼容，不用于连接。
+服务消息源定义在 `ros2/robot_application_interfaces/srv/Control.srv`，需先 colcon
+构建并 source 安装环境。`RosControlServer(node, controller, control_scope=...)` 可将
+新控制器的公共方法接到该接口，不要求具体型号或轴数。
+
+事务携带 schema_version=1、request_id、server_instance、operation、payload_json、
+control_token、deadline_unix。除读取、申请租约和外部 stop 外，修改操作要求令牌；
+底层控制器继续校验互锁、参数 revision 及租约，独立执行过期保持。读 info 建立
+服务实例身份；重启后拒绝旧实例，不能自动重新获得控制权。
+
+deadline 最多未来 30 秒，服务开始处理前拒绝过期请求。修改请求缓存 60 秒、最多
+4096 条，同 ID 同内容返回已有结果或 IN_PROGRESS，不同内容拒绝，缓存满时拒绝
+新请求。墙钟相对单调时钟偏移超过 0.5 秒时禁止新修改，标准 stop 和本地看门狗保留。
+客户端不自动重试；超时为结果未知，可用 request_status(id) 查询原结果，未知不
+表示未执行。状态与运动终态必须另行核对，缓存的运动接受结果不是到位证据。
+
+`robot.fork()` 建立独立 ROS executor，保留原实例、端点和令牌，用于显式清理。
+ROS 失联不回退 HTTP，未恢复的参数与失败结果由调用方保留；关闭客户端不触发动作。
+这些事务不是硬实时控制，原有标准 action/topic 仍可使用，并共享控制器的控制权门控。
+
 | 名称（相对 N） | 类型 | 方向（控制器） | 约定 |
 | --- | --- | --- | --- |
 | `servo_twist` | `geometry_msgs/msg/TwistStamped` | 订阅 | TCP 线速度 m/s、角速度 rad/s |

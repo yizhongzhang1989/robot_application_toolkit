@@ -13,7 +13,7 @@ setup(
         ("share/robot_application_toolkit/launch", glob("launch/*.launch.py")),
         ("share/robot_application_toolkit/config", glob("config/*.yaml")),
     ],
-    install_requires=["setuptools"],
+    install_requires=["setuptools", "robot-runtime-common>=0.1.0", "robot-status-redis>=0.1.0"],
     extras_require={"calibration": ["numpy>=1.24"]},
     python_requires=">=3.10",
     zip_safe=True,

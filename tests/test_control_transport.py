@@ -1,0 +1,154 @@
+import json
+import threading
+import uuid
+
+import pytest
+from robot_application_toolkit.control_lease import ControlLease, control_scope
+from robot_application_toolkit.control_transport import ControlDispatcher
+
+
+class Controller:
+    def __init__(self):
+        self.lease = ControlLease()
+        self.moves = []
+
+    def info(self):
+        return {"capabilities": ["test"]}
+
+    def acquire_control(self, owner, ttl_s=3):
+        return self.lease.acquire(owner, ttl_s)
+
+    def renew_control(self, ttl_s=3):
+        return self.lease.renew(ttl_s)
+
+    def movej(self, positions):
+        self.lease.require()
+        self.moves.append(positions)
+        return {"id": "motion", "status": "running"}
+
+    def stop(self):
+        self.lease.external_stop()
+        return {"stopped": True}
+
+
+def request(server, operation, payload=None, token="", **updates):
+    return dict(
+        schema_version=1,
+        request_id=uuid.uuid4().hex,
+        server_instance=server.instance,
+        operation=operation,
+        payload_json=json.dumps(payload or {}),
+        control_token=token,
+        deadline_unix=server.wall_clock() + 2,
+        **updates,
+    )
+
+
+def test_lease_identity_idempotency_stop_and_restart_fence():
+    controller = Controller()
+    server = ControlDispatcher(controller, control_scope)
+    assert (
+        server.dispatch(request(server, "movej", {"positions": [0]}))["code"] == "CONTROL_REQUIRED"
+    )
+    acquire = request(server, "acquire_control", {"owner": "first"})
+    reply = server.dispatch(acquire)
+    assert server.dispatch(acquire) == reply
+    token = json.loads(reply["result_json"])["token"]
+    assert not server.dispatch(request(server, "acquire_control", {"owner": "second"}))["success"]
+    move = request(server, "movej", {"positions": [0.1]}, token)
+    assert server.dispatch(move)["success"]
+    assert server.dispatch(move)["success"]
+    assert controller.moves == [[0.1]]
+    changed = dict(move, payload_json='{"positions":[0.2]}')
+    assert server.dispatch(changed)["code"] == "REQUEST_ID_CONFLICT"
+    assert not server.dispatch(request(server, "movej", {"positions": [0.2]}, "wrong"))["success"]
+    assert server.dispatch(request(server, "stop"))["success"]
+    assert not server.dispatch(request(server, "movej", {"positions": [0.3]}, token))["success"]
+    restarted = ControlDispatcher(controller, control_scope)
+    assert restarted.dispatch(move)["code"] == "SERVER_CHANGED"
+    assert controller.moves == [[0.1]]
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        {"deadline_unix": 999},
+        {"deadline_unix": 1031},
+        {"deadline_unix": float("nan")},
+        {"payload_json": '{"positions":[1e999]}'},
+        {"payload_json": "[]"},
+        {"schema_version": True},
+        {"operation": "__getattribute__"},
+        {"server_instance": ""},
+    ],
+)
+def test_bad_delayed_and_unfenced_commands_do_not_reach_controller(mutation):
+    controller = Controller()
+    server = ControlDispatcher(controller, control_scope, wall_clock=lambda: 1000)
+    command = request(server, "stop")
+    command.update(mutation)
+    assert not server.dispatch(command)["success"]
+
+
+def test_inflight_duplicate_and_query_never_execute_twice():
+    controller = Controller()
+    entered, finish = threading.Event(), threading.Event()
+    calls = []
+
+    def stop():
+        calls.append(True)
+        entered.set()
+        assert finish.wait(3)
+        return {"stopped": True}
+
+    controller.stop = stop
+    server = ControlDispatcher(controller, control_scope)
+    command = request(server, "stop")
+    worker = threading.Thread(target=lambda: server.dispatch(command))
+    worker.start()
+    try:
+        assert entered.wait(1)
+        assert server.dispatch(command)["code"] == "IN_PROGRESS"
+    finally:
+        finish.set()
+        worker.join(timeout=3)
+    status = server.dispatch(
+        request(server, "request_status", {"request_id": command["request_id"]})
+    )
+    assert status["success"] and json.loads(status["result_json"])["success"]
+    assert calls == [True]
+
+
+def test_cache_saturation_cannot_evict_unexpired_commands_and_reexecute_them():
+    controller = Controller()
+    server = ControlDispatcher(controller, control_scope, capacity=1)
+    first = request(server, "stop")
+    assert server.dispatch(first)["success"]
+    assert server.dispatch(request(server, "stop"))["code"] == "BUSY"
+    assert server.dispatch(first)["success"]
+
+
+def test_bad_result_after_side_effect_is_unknown_and_never_reexecuted():
+    controller = Controller()
+    calls = []
+
+    def stop():
+        calls.append(True)
+        return {"invalid": float("nan")}
+
+    controller.stop = stop
+    server = ControlDispatcher(controller, control_scope)
+    command = request(server, "stop")
+    assert server.dispatch(command)["code"] == "RESULT_UNKNOWN"
+    assert server.dispatch(command)["code"] == "RESULT_UNKNOWN"
+    assert calls == [True]
+
+
+def test_clock_rollback_cannot_make_old_commands_valid_after_cache_expiry():
+    wall, mono = [1000.0], [0.0]
+    server = ControlDispatcher(
+        Controller(), control_scope, wall_clock=lambda: wall[0], clock=lambda: mono[0]
+    )
+    command = request(server, "stop")
+    mono[0] = 100.0
+    assert server.dispatch(command)["code"] == "CLOCK_CHANGED"

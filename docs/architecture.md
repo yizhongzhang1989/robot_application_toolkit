@@ -19,6 +19,10 @@
 客户端无需知道关节数量；控制器通过 `joint_names`、限位和能力描述自己。
 高频输入推荐 ROS 2 或控制器持续 WebSocket；首版 HTTP 客户端逐请求连接，不用于硬实时流。
 
+`RosRobotClient` 现提供纯 ROS 状态和事务控制，原生 `RosControlServer` 将租约、
+设置、坐标和运动请求接到同一个控制器；`RobotClient` 保留为明确选择的 HTTP 客户端。
+ROS 客户端没有 HTTP 回退或自动重试，接口包与失效契约见 [统一接口](interface-v1.md)。
+
 每台机器人使用独立 namespace，每个输入设备使用独立源 topic。同一个 SpaceMouse 默认只控制一个目标。
 双臂协同应由工位系统明确实现，不能把一个速度流广播给多台机器人。
 
@@ -29,3 +33,16 @@
 
 通用能力按有实际使用方的需求逐步添加。推荐下一阶段依次完善控制器能力发现、
 跨通道控制租约、统一状态录制与回放；工艺任务始终保留在应用仓库。
+# 通用节点配置与本地状态基础设施
+
+`ros2/robot_runtime_common` 提供独立 YAML/JSON 配置管理和类型化 ROS 参数声明，
+`ros2/robot_status_interfaces` 定义 CRUD 服务，`ros2/robot_status_redis` 提供 Redis
+客户端、状态/参数保存、ROS 服务和本地 Web 查询。它们不依赖工位、运动 SDK 或
+`robot_application_toolkit` 的控制实现；通用视觉节点等模块可单独依赖这些基础包。
+
+参数保存仅接受明确允许持久化的设置，状态反馈用原时间与 TTL 表达新鲜度。
+启动不清空数据库、不设置机器人使能、不恢复动作。配置覆盖顺序、通知和恢复语义见
+[配置包](../ros2/robot_runtime_common/README.md) 与
+[状态服务](../ros2/robot_status_redis/README.md)。ROS 状态客户端和遥操节点使用相同
+类型化参数入口；SpaceMouse launch 可读取同一文件并向原生驱动传标准参数。
+已运行进程必须经显式重新部署才采用新配置，不因新增包而自动改变。

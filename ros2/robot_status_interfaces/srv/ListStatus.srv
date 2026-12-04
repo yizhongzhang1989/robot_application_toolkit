@@ -1,0 +1,6 @@
+string ns
+---
+bool success
+string[] namespaces
+string status_dict
+string message

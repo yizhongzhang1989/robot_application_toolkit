@@ -1,0 +1,6 @@
+string ns
+string key
+string value
+---
+bool success
+string message

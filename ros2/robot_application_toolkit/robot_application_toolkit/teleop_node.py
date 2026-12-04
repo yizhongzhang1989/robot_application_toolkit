@@ -10,6 +10,8 @@ from rcl_interfaces.msg import SetParametersResult
 from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
+from robot_runtime_common.parameters import ParameterSpec
+from robot_status_redis.parameters import configure
 from sensor_msgs.msg import Joy
 from std_msgs.msg import String
 
@@ -33,7 +35,10 @@ class SpaceMouseTeleop(Node):
             axis_map=[0, 1, 2, 3, 4, 5],
             axis_sign=[1, 1, 1, 1, 1, 1],
         )
-        values = {k: self.declare_parameter(k, v).value for k, v in defaults.items()}
+        self.parameters = configure(
+            self, {key: ParameterSpec(value) for key, value in defaults.items()}
+        )
+        values = self.parameters.values()
         self.frame = values["frame_id"]
         if self.frame not in ("base_link", "tcp"):
             raise ValueError("frame_id must be base_link or tcp; no implicit TF transform")
@@ -65,6 +70,11 @@ class SpaceMouseTeleop(Node):
     def _reject_parameter_changes(parameters):
         # Avoid a parameter change appearing accepted without changing the gate.
         return SetParametersResult(successful=False, reason="Restart teleop to change parameters")
+
+    def destroy_node(self):
+        if hasattr(self, "parameters"):
+            self.parameters.close()
+        return super().destroy_node()
 
     def _receive(self, message):
         stamp = message.header.stamp.sec + message.header.stamp.nanosec * 1e-9
