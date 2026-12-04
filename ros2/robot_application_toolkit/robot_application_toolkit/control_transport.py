@@ -34,6 +34,10 @@ OPERATIONS = READS | {
     "servo_twist",
     "firmware_mode",
     "firmware_joints",
+    "holding_damping",
+    "holding_stiffness",
+    "holding_stiffness_reduction",
+    "holding_gains_accept",
 }
 TOKENLESS = READS | {"acquire_control", "stop", "request_status"}
 IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")

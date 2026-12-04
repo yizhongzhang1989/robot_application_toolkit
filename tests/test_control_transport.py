@@ -152,3 +152,30 @@ def test_clock_rollback_cannot_make_old_commands_valid_after_cache_expiry():
     command = request(server, "stop")
     mono[0] = 100.0
     assert server.dispatch(command)["code"] == "CLOCK_CHANGED"
+
+
+@pytest.mark.parametrize(
+    "operation",
+    ["holding_damping", "holding_stiffness", "holding_stiffness_reduction", "holding_gains_accept"],
+)
+def test_optional_gain_operations_require_lease_and_are_not_repeated(operation):
+    controller = Controller()
+    server = ControlDispatcher(controller, control_scope)
+    token = controller.acquire_control("gain-client")["token"]
+    assert (
+        server.dispatch(request(server, operation, token=token))["code"] == "UNSUPPORTED_CAPABILITY"
+    )
+    calls = []
+
+    def experiment(**payload):
+        controller.lease.require()
+        calls.append(payload)
+        return {"requires_restore": True}
+
+    setattr(controller, operation, experiment)
+    assert server.dispatch(request(server, operation))["code"] == "CONTROL_REQUIRED"
+    assert not server.dispatch(request(server, operation, token="wrong"))["success"]
+    command = request(server, operation, {"experiment_id": "identified-trial"}, token)
+    assert server.dispatch(command)["success"]
+    assert server.dispatch(command)["success"]
+    assert calls == [{"experiment_id": "identified-trial"}]

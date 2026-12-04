@@ -140,14 +140,15 @@ def test_ownership_loss_never_stops_the_new_owner_and_changed_frames_interrupt()
 
 def test_fault_feedback_remains_observable_but_never_authorizes_control():
     from robot_application_toolkit.console_control import fresh_state
+
     client = Client()
-    client.value.update(mode='fault', errors=['hardware alarm'])
-    assert fresh_state(client, 'sim', require_healthy=False)['errors'] == ['hardware alarm']
-    with pytest.raises(RuntimeError, match='fault-free'):
-        fresh_state(client, 'sim')
-    control = ConsoleControl(client, 'sim')
+    client.value.update(mode="fault", errors=["hardware alarm"])
+    assert fresh_state(client, "sim", require_healthy=False)["errors"] == ["hardware alarm"]
+    with pytest.raises(RuntimeError, match="fault-free"):
+        fresh_state(client, "sim")
+    control = ConsoleControl(client, "sim")
     try:
-        with pytest.raises(RuntimeError, match='fault-free'):
+        with pytest.raises(RuntimeError, match="fault-free"):
             control.acquire(interlock_confirmed=True)
         assert client.events == []
     finally:

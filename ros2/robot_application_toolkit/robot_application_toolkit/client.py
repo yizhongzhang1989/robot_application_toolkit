@@ -128,6 +128,51 @@ class RobotClient:
             dict(positions=list(positions), speed_percent=speed_percent),
         )
 
+    def holding_damping(self, target_kd, duration_s=4.0, native_identity=None):
+        """Optional leased gain experiment; completion still requires restore or acceptance."""
+        return self._request(
+            "POST",
+            "experimental/holding-damping",
+            dict(target_kd=list(target_kd), duration_s=duration_s, native_identity=native_identity),
+        )
+
+    def restore_holding_gains(self, duration_s=4.0, disabled_reset=False):
+        return self._request(
+            "POST",
+            "experimental/holding-damping/restore",
+            dict(duration_s=duration_s, disabled_reset=disabled_reset),
+        )
+
+    def holding_stiffness(self, target_kp, native_identity, duration_s=4.0):
+        return self._request(
+            "POST",
+            "experimental/holding-stiffness",
+            dict(target_kp=list(target_kp), duration_s=duration_s, native_identity=native_identity),
+        )
+
+    def holding_stiffness_reduction(self, target_kp, native_identity, duration_s=4.0):
+        return self._request(
+            "POST",
+            "experimental/holding-stiffness-reduction",
+            dict(target_kp=list(target_kp), duration_s=duration_s, native_identity=native_identity),
+        )
+
+    def holding_gains_accept(
+        self, experiment_id, target_kp, target_kd, native_identity, observation_s=5.0
+    ):
+        """Verify and adopt an identified completed experiment; never starts ordinary motion."""
+        return self._request(
+            "POST",
+            "experimental/holding-gains/accept",
+            dict(
+                experiment_id=experiment_id,
+                target_kp=list(target_kp),
+                target_kd=list(target_kd),
+                native_identity=native_identity,
+                observation_s=observation_s,
+            ),
+        )
+
     def servo_pose(self, pose):
         return self._request("POST", "stream/tcp", dict(pose=pose))
 

@@ -216,6 +216,11 @@ class RosRobotClient(RobotClient):
             "stream/twist": "servo_twist",
             "experimental/firmware-mode": "firmware_mode",
             "experimental/firmware-joints": "firmware_joints",
+            "experimental/holding-damping": "holding_damping",
+            "experimental/holding-damping/restore": "holding_damping",
+            "experimental/holding-stiffness": "holding_stiffness",
+            "experimental/holding-stiffness-reduction": "holding_stiffness_reduction",
+            "experimental/holding-gains/accept": "holding_gains_accept",
         }
         if method == "GET" and path.startswith("motions/"):
             operation, payload = "motion", {"motion_id": unquote(path[len("motions/") :])}
@@ -223,6 +228,8 @@ class RosRobotClient(RobotClient):
             operation = (reads if method == "GET" else writes if method == "POST" else {}).get(path)
         if operation is None:
             raise ValueError("operation has no ROS contract")
+        if method == "POST" and path == "experimental/holding-damping/restore":
+            payload = dict(payload or {}, restore=True)
         # Handshake pins the server instance. It never acquires a lease or enables hardware.
         budget = self.timeout if timeout is None else timeout
         deadline = time.monotonic() + budget

@@ -124,3 +124,27 @@ def test_snapshot_is_independent_of_joint_count(joints):
     state["positions"][0] = float("nan")
     state["tcp_pose"]["orientation"] = [0] * 4
     assert len(validate_snapshot(info, state)) == 2
+
+
+def test_gain_experiments_use_explicit_http_operations(endpoint):
+    client, calls = endpoint
+    identity = {"pid": 1}
+    client.holding_damping([1] * 6)
+    client.restore_holding_gains()
+    client.holding_stiffness([2] * 6, identity)
+    client.holding_stiffness_reduction([1] * 6, identity)
+    client.holding_gains_accept("trial", [2] * 6, [1] * 6, identity)
+    assert [call[1] for call in calls] == [
+        "/api/experimental/holding-damping",
+        "/api/experimental/holding-damping/restore",
+        "/api/experimental/holding-stiffness",
+        "/api/experimental/holding-stiffness-reduction",
+        "/api/experimental/holding-gains/accept",
+    ]
+    assert calls[-1][2] == dict(
+        experiment_id="trial",
+        target_kp=[2] * 6,
+        target_kd=[1] * 6,
+        native_identity=identity,
+        observation_s=5.0,
+    )

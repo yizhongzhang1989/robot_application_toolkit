@@ -1,0 +1,77 @@
+"""Isolated DDS routing with a lease-checking recorder, never a hardware controller."""
+
+import threading
+
+import pytest
+
+rclpy = pytest.importorskip("rclpy")
+from rclpy.context import Context
+from rclpy.executors import SingleThreadedExecutor
+from robot_application_toolkit.ros_control import RosControlServer
+from robot_application_toolkit.ros_state import RosRobotClient
+from test_control_transport import Controller
+
+pytestmark = pytest.mark.ros
+
+
+def test_optional_gain_operations_use_ros_with_no_http_fallback(monkeypatch):
+    monkeypatch.setenv("ROS_DOMAIN_ID", "186")
+
+    def no_http(*args, **kwargs):
+        raise AssertionError("HTTP must not be used by ROS client")
+
+    monkeypatch.setattr("robot_application_toolkit.client.urlopen", no_http)
+    controller = Controller()
+    calls = []
+
+    def record(operation):
+        def call(**payload):
+            controller.lease.require()
+            calls.append((operation, payload))
+            return {"requires_restore": True}
+
+        return call
+
+    for operation in (
+        "holding_damping",
+        "holding_stiffness",
+        "holding_stiffness_reduction",
+        "holding_gains_accept",
+    ):
+        setattr(controller, operation, record(operation))
+    context = Context()
+    rclpy.init(context=context)
+    node = rclpy.create_node("gain_contract_test", namespace="/test_gain", context=context)
+    server = RosControlServer(node, controller)
+    executor = SingleThreadedExecutor(context=context)
+    executor.add_node(node)
+    thread = threading.Thread(target=executor.spin, daemon=True)
+    thread.start()
+    client = RosRobotClient(namespace="/test_gain", timeout=3)
+    try:
+        with pytest.raises(RuntimeError, match="CONTROL_REQUIRED"):
+            client.holding_damping([1] * 6)
+        assert calls == []
+        client.acquire_control("dds-gain-client", 30)
+        identity = {"pid": 1}
+        client.holding_damping([1] * 6)
+        client.restore_holding_gains()
+        client.holding_stiffness([2] * 6, identity)
+        client.holding_stiffness_reduction([1] * 6, identity)
+        client.holding_gains_accept("trial", [2] * 6, [1] * 6, identity)
+        assert [x[0] for x in calls] == [
+            "holding_damping",
+            "holding_damping",
+            "holding_stiffness",
+            "holding_stiffness_reduction",
+            "holding_gains_accept",
+        ]
+        assert calls[1][1] == dict(duration_s=4.0, disabled_reset=False, restore=True)
+        assert calls[-1][1]["experiment_id"] == "trial"
+    finally:
+        client.close()
+        executor.shutdown()
+        thread.join(timeout=3)
+        server.close()
+        node.destroy_node()
+        context.shutdown()
