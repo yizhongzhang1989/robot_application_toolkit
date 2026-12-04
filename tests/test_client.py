@@ -185,3 +185,10 @@ def test_derating_passes_explicit_limits_and_resume_identity(endpoint):
         duration_s=30.0,
         resume_id="saved",
     )
+
+
+def test_derating_transmits_explicit_velocity_envelope_without_selecting_it(endpoint):
+    client, calls = endpoint
+    limits = [0.02, 0.02, 0.02, 0.9, 0.2, 0.02]
+    client.derate_holding_damping([1] * 6, {"pid": 1}, [2] * 6, velocity_limits=limits)
+    assert calls[-1][2]["velocity_limits"] == limits

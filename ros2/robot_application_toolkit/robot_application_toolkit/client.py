@@ -168,7 +168,13 @@ class RobotClient:
         )
 
     def derate_holding_damping(
-        self, target_kd, native_identity, effort_limits, duration_s=30.0, resume_id=None
+        self,
+        target_kd,
+        native_identity,
+        effort_limits,
+        duration_s=30.0,
+        resume_id=None,
+        velocity_limits=None,
     ):
         """Optional bounded oscillating-hold recovery; never changes the held target."""
         return self._request(
@@ -180,6 +186,7 @@ class RobotClient:
                 effort_limits=list(effort_limits),
                 duration_s=duration_s,
                 resume_id=resume_id,
+                **({} if velocity_limits is None else {"velocity_limits": list(velocity_limits)}),
             ),
         )
 

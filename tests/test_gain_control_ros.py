@@ -83,6 +83,9 @@ def test_optional_gain_operations_use_ros_with_no_http_fallback(monkeypatch):
                 resume_id="saved",
             ),
         )
+        limits = [0.02, 0.02, 0.02, 0.9, 0.2, 0.02]
+        client.derate_holding_damping([1] * 6, identity, [2] * 6, velocity_limits=limits)
+        assert calls[-1][1]["velocity_limits"] == limits
         client.hold_reference("capture", identity, [0.0] * 6, excursion_limit_rad=0.01)
         assert calls[-1] == (
             "hold_reference",
