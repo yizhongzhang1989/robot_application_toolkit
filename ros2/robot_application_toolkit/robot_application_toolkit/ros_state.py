@@ -217,6 +217,7 @@ class RosRobotClient(RobotClient):
             "experimental/firmware-mode": "firmware_mode",
             "experimental/firmware-joints": "firmware_joints",
             "experimental/holding-damping": "holding_damping",
+            "experimental/hold-reference": "hold_reference",
             "experimental/holding-damping/restore": "holding_damping",
             "experimental/holding-stiffness": "holding_stiffness",
             "experimental/holding-stiffness-reduction": "holding_stiffness_reduction",

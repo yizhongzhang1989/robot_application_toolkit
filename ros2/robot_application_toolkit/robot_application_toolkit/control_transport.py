@@ -35,6 +35,7 @@ OPERATIONS = READS | {
     "firmware_mode",
     "firmware_joints",
     "holding_damping",
+    "hold_reference",
     "holding_stiffness",
     "holding_stiffness_reduction",
     "holding_gains_accept",

@@ -128,6 +128,21 @@ class RobotClient:
             dict(positions=list(positions), speed_percent=speed_percent),
         )
 
+    def hold_reference(
+        self, action, native_identity, expected_actuator_target, excursion_limit_rad=0.15
+    ):
+        """Explicit local support reference; acceptance never means achieved motion accuracy."""
+        return self._request(
+            "POST",
+            "experimental/hold-reference",
+            dict(
+                action=action,
+                native_identity=native_identity,
+                expected_actuator_target=list(expected_actuator_target),
+                excursion_limit_rad=excursion_limit_rad,
+            ),
+        )
+
     def holding_damping(self, target_kd, duration_s=4.0, native_identity=None):
         """Optional leased gain experiment; completion still requires restore or acceptance."""
         return self._request(

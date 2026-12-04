@@ -33,6 +33,7 @@ def test_optional_gain_operations_use_ros_with_no_http_fallback(monkeypatch):
         return call
 
     for operation in (
+        "hold_reference",
         "holding_damping",
         "holding_stiffness",
         "holding_stiffness_reduction",
@@ -51,6 +52,8 @@ def test_optional_gain_operations_use_ros_with_no_http_fallback(monkeypatch):
     try:
         with pytest.raises(RuntimeError, match="CONTROL_REQUIRED"):
             client.holding_damping([1] * 6)
+        with pytest.raises(RuntimeError, match="CONTROL_REQUIRED"):
+            client.hold_reference("capture", {"pid": 1}, [0.0] * 6)
         assert calls == []
         client.acquire_control("dds-gain-client", 30)
         identity = {"pid": 1}
@@ -68,6 +71,16 @@ def test_optional_gain_operations_use_ros_with_no_http_fallback(monkeypatch):
         ]
         assert calls[1][1] == dict(duration_s=4.0, disabled_reset=False, restore=True)
         assert calls[-1][1]["experiment_id"] == "trial"
+        client.hold_reference("capture", identity, [0.0] * 6, excursion_limit_rad=0.01)
+        assert calls[-1] == (
+            "hold_reference",
+            dict(
+                action="capture",
+                native_identity=identity,
+                expected_actuator_target=[0.0] * 6,
+                excursion_limit_rad=0.01,
+            ),
+        )
     finally:
         client.close()
         executor.shutdown()
