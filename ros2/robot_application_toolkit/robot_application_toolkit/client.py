@@ -20,12 +20,13 @@ def _finite_float(value):
 
 
 class RobotClient:
-    def __init__(self, url, timeout=5.0):
+    def __init__(self, url, timeout=5.0, control_token=None):
         if urlsplit(url).scheme not in ("http", "https"):
             raise ValueError("url must use http or https")
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("timeout must be finite and positive")
         self.url, self.timeout = url.rstrip("/"), timeout
+        self.control_token = control_token
 
     def _request(self, method, path, payload=None, timeout=None):
         data = None if payload is None else json.dumps(payload, allow_nan=False).encode()
@@ -33,7 +34,10 @@ class RobotClient:
             self.url + "/api/" + path,
             data=data,
             method=method,
-            headers={"Content-Type": "application/json"},
+            headers={
+                "Content-Type": "application/json",
+                **({"X-Control-Token": self.control_token} if self.control_token else {}),
+            },
         )
         try:
             with urlopen(request, timeout=self.timeout if timeout is None else timeout) as response:
@@ -59,6 +63,41 @@ class RobotClient:
     def disable(self):
         return self._request("POST", "disable")
 
+    def frames(self):
+        return self._request("GET", "frames")
+
+    def settings(self):
+        """Read optional controller runtime settings and their revision/bounds."""
+        return self._request("GET", "settings")
+
+    def configure_settings(self, changes, revision=None):
+        """Explicit bounded update; controller enforces lease, idle and revision rules.
+
+        This optional extension is not available on every controller. Callers must
+        inspect settings first and retain the original values for scoped changes.
+        No workspace is saved and no setting is automatically applied on connect.
+        """
+        return self._request("POST", "settings", {"changes": changes, "revision": revision})
+
+    def gripper(self, width, effort=1.0):
+        return self._request("POST", "gripper", {"width": width, "effort": effort})
+
+    def freedrive(self, enabled):
+        return self._request("POST", "freedrive", {"enabled": enabled})
+
+    def acquire_control(self, owner, ttl_s=3.0):
+        lease = self._request("POST", "control/acquire", {"owner": owner, "ttl_s": ttl_s})
+        self.control_token = lease["token"]
+        return lease
+
+    def renew_control(self, ttl_s=3.0):
+        return self._request("POST", "control/renew", {"ttl_s": ttl_s})
+
+    def release_control(self):
+        result = self._request("POST", "control/release", {})
+        self.control_token = None
+        return result
+
     def motion(self, motion_id):
         return self._request("GET", "motions/" + quote(motion_id, safe=""))
 
@@ -76,6 +115,18 @@ class RobotClient:
 
     def servo_joints(self, positions):
         return self._request("POST", "stream/joints", dict(positions=list(positions)))
+
+    def firmware_mode(self, mode):
+        """Optional experimental_firmware_joints capability; requires an existing lease."""
+        return self._request("POST", "experimental/firmware-mode", dict(mode=mode))
+
+    def firmware_joints(self, positions, speed_percent=1):
+        """Publish a bounded firmware probe target; acceptance is not measured completion."""
+        return self._request(
+            "POST",
+            "experimental/firmware-joints",
+            dict(positions=list(positions), speed_percent=speed_percent),
+        )
 
     def servo_pose(self, pose):
         return self._request("POST", "stream/tcp", dict(pose=pose))

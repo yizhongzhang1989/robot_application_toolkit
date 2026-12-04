@@ -43,6 +43,11 @@ SI 单位：转动关节 rad、rad/s、N·m；TCP m、m/s、rad/s；四元数 `[
 `GET /api/state` 必需字段：`joint_names`、`positions`、`velocities`、`efforts`、
 `target_positions`、`tcp_pose`（position/orientation）、`enabled`、`connected`、`feedback_age`、
 `mode`、`errors`、`motion`。真机应另有 `command_ready`，表明反馈、固件控制权和执行条件全部满足。
+
+可选能力 `commanded_tcp_state` 提供 `target_tcp_pose`：由同一状态快照的
+`target_positions` 计算，使用与 `tcp_pose` 相同的基座及工具坐标配置；目标尚未建立时
+为 null。这是下发目标的 FK，不能代替实测 TCP 或到位判定。需要从保持目标增加微小
+位移的调用方可用它避免把现有跟随偏差混入增量；仍须分别限制目标和实测运动范围。
 测量值与目标分别报告，不能把目标当成实际反馈。断联/无效反馈必须明确报告，不能伪造全零或到位。
 
 | HTTP 接口 | 请求主体或用途 |
@@ -61,6 +66,14 @@ SI 单位：转动关节 rad、rad/s、N·m；TCP m、m/s、rad/s；四元数 `[
 
 错误输入返回 422，执行冲突返回 409；客户端必须保留服务端错误。
 详细可选请求字段通过各控制器 `/openapi.json` 获取。首版工具客户端提供 HTTP 方法，未封装 WebSocket。
+
+可选实验能力 `experimental_firmware_joints` 提供
+`RobotClient.firmware_mode("joint_stream" | "hold" | "mit")` 及
+`RobotClient.firmware_joints(positions, speed_percent=1)`，分别转发至
+`POST /api/experimental/firmware-mode` 和 `/api/experimental/firmware-joints`。
+调用方必须先取得独占控制权租约；客户端沿用该令牌，不隐式使能、申请租约或切换模式。
+目标使用输出关节 rad，接受仅表示发布；速度百分比、增量、总范围和显式恢复规则由
+提供该能力的控制器定义。它不是 v1 必需接口，也不代表任何机器人已通过硬件验收。
 
 ## 执行、时间与停止
 

@@ -127,3 +127,5 @@ docs/ examples/ tests/ scripts/  规范、使用示例、验证和构建入口
 ```
 
 本仓库新增代码使用 Apache-2.0；子模块继续使用各自许可证，见 [NOTICE](NOTICE)。
+
+工位实验新增的通用工具几何、夹爪、ROS 反馈及控制权租约接口见 [station-primitives](docs/station-primitives.md)。

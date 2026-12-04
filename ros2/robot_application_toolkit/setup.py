@@ -14,6 +14,7 @@ setup(
         ("share/robot_application_toolkit/config", glob("config/*.yaml")),
     ],
     install_requires=["setuptools"],
+    extras_require={"calibration": ["numpy>=1.24"]},
     python_requires=">=3.10",
     zip_safe=True,
     maintainer="Robot Application Toolkit contributors",

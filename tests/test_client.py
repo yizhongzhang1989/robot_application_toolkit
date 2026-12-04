@@ -59,6 +59,23 @@ def test_client_has_no_connect_or_close_side_effects(endpoint):
     assert [c[:2] for c in calls] == [("GET", "/api/info"), ("GET", "/api/state")]
 
 
+def test_optional_settings_are_explicit_and_revision_guarded(endpoint):
+    client, calls = endpoint
+    client.settings()
+    client.configure_settings({"motion.goal_settle_time": 0.3}, revision=7)
+    assert calls == [
+        ("GET", "/api/settings", None),
+        (
+            "POST",
+            "/api/settings",
+            {"changes": {"motion.goal_settle_time": 0.3}, "revision": 7},
+        ),
+    ]
+    with pytest.raises(ValueError):
+        client.configure_settings({"motion.goal_settle_time": float("nan")}, revision=7)
+    assert len(calls) == 2
+
+
 def test_wire_format_wait_and_errors(endpoint):
     client, calls = endpoint
     client.servo_twist([0.01, 0, 0], frame="tool")
