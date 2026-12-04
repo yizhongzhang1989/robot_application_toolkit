@@ -171,3 +171,17 @@ def test_gain_experiments_use_explicit_http_operations(endpoint):
         native_identity=identity,
         observation_s=5.0,
     )
+
+
+def test_derating_passes_explicit_limits_and_resume_identity(endpoint):
+    client, calls = endpoint
+    identity = {"pid": 1}
+    client.derate_holding_damping([1] * 6, identity, [2] * 6, resume_id="saved")
+    assert calls[-1][1] == "/api/experimental/holding-damping/derate"
+    assert calls[-1][2] == dict(
+        target_kd=[1] * 6,
+        native_identity=identity,
+        effort_limits=[2] * 6,
+        duration_s=30.0,
+        resume_id="saved",
+    )

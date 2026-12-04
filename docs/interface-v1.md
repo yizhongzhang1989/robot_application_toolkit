@@ -124,6 +124,14 @@ ROS header 使用 ROS 时间；跨机需要同步时钟。工具拒绝零时间�
 
 客户端的 `holding_damping`、`holding_stiffness`、`holding_stiffness_reduction`、
 `restore_holding_gains` 和 `holding_gains_accept` 转发到控制器的实验性接口。
+
+支持 `experimental_damping_derating` 的控制器另可接收
+`derate_holding_damping(target_kd, native_identity, effort_limits, duration_s=30,
+resume_id=None)`，用于已有有界保持振荡中的单轴阻尼降低。客户端显式传递六轴
+力矩界限与恢复身份，不自行选择增益、重试或扩大界限；具体限值、冻结目标、
+持久恢复锁和静止接受由控制器负责。ROS 操作为 `derate_holding_damping`，
+HTTP 路径为 `experimental/holding-damping/derate`。不支持该能力时拒绝，
+不通过普通调参、运动或 HTTP 回退代替。软件恢复完成不代表精度或接触成功。
 HTTP 与 ROS 均要求已有有效租约；ROS 保留实例核对、请求期限和去重，且不回退 HTTP。
 不支持此能力的控制器返回明确错误，连接、导入和启动不自动调用这些方法。
 

@@ -38,6 +38,7 @@ def test_optional_gain_operations_use_ros_with_no_http_fallback(monkeypatch):
         "holding_stiffness",
         "holding_stiffness_reduction",
         "holding_gains_accept",
+        "derate_holding_damping",
     ):
         setattr(controller, operation, record(operation))
     context = Context()
@@ -71,6 +72,17 @@ def test_optional_gain_operations_use_ros_with_no_http_fallback(monkeypatch):
         ]
         assert calls[1][1] == dict(duration_s=4.0, disabled_reset=False, restore=True)
         assert calls[-1][1]["experiment_id"] == "trial"
+        client.derate_holding_damping([1] * 6, identity, [2] * 6, resume_id="saved")
+        assert calls[-1] == (
+            "derate_holding_damping",
+            dict(
+                target_kd=[1] * 6,
+                native_identity=identity,
+                effort_limits=[2] * 6,
+                duration_s=30.0,
+                resume_id="saved",
+            ),
+        )
         client.hold_reference("capture", identity, [0.0] * 6, excursion_limit_rad=0.01)
         assert calls[-1] == (
             "hold_reference",

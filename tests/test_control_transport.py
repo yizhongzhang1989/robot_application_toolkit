@@ -156,7 +156,13 @@ def test_clock_rollback_cannot_make_old_commands_valid_after_cache_expiry():
 
 @pytest.mark.parametrize(
     "operation",
-    ["holding_damping", "holding_stiffness", "holding_stiffness_reduction", "holding_gains_accept"],
+    [
+        "holding_damping",
+        "holding_stiffness",
+        "holding_stiffness_reduction",
+        "holding_gains_accept",
+        "derate_holding_damping",
+    ],
 )
 def test_optional_gain_operations_require_lease_and_are_not_repeated(operation):
     controller = Controller()

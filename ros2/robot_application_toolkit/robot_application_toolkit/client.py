@@ -167,6 +167,22 @@ class RobotClient:
             dict(target_kd=list(target_kd), duration_s=duration_s, native_identity=native_identity),
         )
 
+    def derate_holding_damping(
+        self, target_kd, native_identity, effort_limits, duration_s=30.0, resume_id=None
+    ):
+        """Optional bounded oscillating-hold recovery; never changes the held target."""
+        return self._request(
+            "POST",
+            "experimental/holding-damping/derate",
+            dict(
+                target_kd=list(target_kd),
+                native_identity=native_identity,
+                effort_limits=list(effort_limits),
+                duration_s=duration_s,
+                resume_id=resume_id,
+            ),
+        )
+
     def restore_holding_gains(self, duration_s=4.0, disabled_reset=False):
         return self._request(
             "POST",
