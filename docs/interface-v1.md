@@ -151,3 +151,15 @@ HTTP 与 ROS 均要求已有有效租约；ROS 保留实例核对、请求期限
 残余积分归零；实际保持目标不变。控制器负责静止、所有权、补偿边界和持久化事务。
 客户端不自动调用、重试、复位或授予运动成功，丢失响应后只读核对参考修订及操作上下文。
 ROS 沿用相同租约、实例与去重语义，不回退 HTTP；该选项不是所有机器人必需的能力。
+
+## 可选刚度与保持参考成对调整
+
+`paired_holding_stiffness(target_kp, native_identity, effort_limits, reference_frames=None,
+duration_s=4.0, resume_id=None, restore=False)` 转发到支持
+`experimental_paired_holding_stiffness` 的控制器。首次请求显式携带六个独立观察的
+原生报文；客户端只将字节转为 JSON 整数数组，不生成或修改报文。
+恢复携带原 `resume_id`，省略报文，保持原目标、身份与限制；`restore=true` 请求沿
+保存的成对序列返回原参数。控制器负责每步成对发布、有限序列持久化、逐帧监测、
+发送确认及重启时按原生实际保留的位置和增益恢复。客户端不自动重试或回滚，
+响应丢失后先只读核对事务状态。ROS 使用同一租约和实例核对，不回退 HTTP。
+保持参考改变不重写失败运动或实测位置，也不构成精度、标定或接触验收。

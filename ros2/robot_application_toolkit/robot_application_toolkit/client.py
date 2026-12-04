@@ -211,6 +211,35 @@ class RobotClient:
             dict(target_kp=list(target_kp), duration_s=duration_s, native_identity=native_identity),
         )
 
+    def paired_holding_stiffness(
+        self,
+        target_kp,
+        native_identity,
+        effort_limits,
+        reference_frames=None,
+        duration_s=4.0,
+        resume_id=None,
+        restore=False,
+    ):
+        """Optional durable stiffness/reference pairs; no goal or accuracy acceptance."""
+        return self._request(
+            "POST",
+            "experimental/holding-stiffness/paired",
+            dict(
+                target_kp=list(target_kp),
+                native_identity=native_identity,
+                effort_limits=list(effort_limits),
+                duration_s=duration_s,
+                reference_frames=(
+                    None
+                    if reference_frames is None
+                    else [dict(can_id=f["can_id"], data=list(f["data"])) for f in reference_frames]
+                ),
+                resume_id=resume_id,
+                restore=restore,
+            ),
+        )
+
     def holding_gains_accept(
         self, experiment_id, target_kp, target_kd, native_identity, observation_s=5.0
     ):

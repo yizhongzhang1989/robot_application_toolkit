@@ -192,3 +192,15 @@ def test_derating_transmits_explicit_velocity_envelope_without_selecting_it(endp
     limits = [0.02, 0.02, 0.02, 0.9, 0.2, 0.02]
     client.derate_holding_damping([1] * 6, {"pid": 1}, [2] * 6, velocity_limits=limits)
     assert calls[-1][2]["velocity_limits"] == limits
+
+
+def test_paired_stiffness_serializes_native_bytes_and_explicit_recovery(endpoint):
+    client, calls = endpoint
+    frames = [dict(can_id=0x15A + i, data=bytes(range(8))) for i in range(6)]
+    client.paired_holding_stiffness([2] * 6, {"pid": 1}, [3] * 6, frames)
+    assert calls[-1][1] == "/api/experimental/holding-stiffness/paired"
+    assert calls[-1][2]["reference_frames"][0]["data"] == list(range(8))
+    assert calls[-1][2]["resume_id"] is None and calls[-1][2]["restore"] is False
+    client.paired_holding_stiffness([2] * 6, {"pid": 1}, [3] * 6, resume_id="saved", restore=True)
+    assert calls[-1][2]["reference_frames"] is None
+    assert calls[-1][2]["resume_id"] == "saved" and calls[-1][2]["restore"] is True

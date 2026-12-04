@@ -223,6 +223,7 @@ class RosRobotClient(RobotClient):
             "experimental/holding-stiffness-reduction": "holding_stiffness_reduction",
             "experimental/holding-gains/accept": "holding_gains_accept",
             "experimental/holding-damping/derate": "derate_holding_damping",
+            "experimental/holding-stiffness/paired": "paired_holding_stiffness",
         }
         if method == "GET" and path.startswith("motions/"):
             operation, payload = "motion", {"motion_id": unquote(path[len("motions/") :])}
