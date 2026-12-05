@@ -180,3 +180,14 @@ HTTP 路径为 `experimental/holding-effort-reduction`，ROS 操作为
 省略报文。`restore=true` 请求返回原支撑，不能自动重试或自动反向恢复。
 控制器负责有限检查点、原生实际参考确认、逐帧监测和恢复锁。增益保持不变时仍须
 验证完整参考终点；客户端响应不代表物理停车、接触或精度验收。
+
+
+支持 `experimental_bounded_derating_adoption` 的控制器提供
+`holding_derating_adopt(experiment_id, target_kp, target_kd, native_identity,
+observation_s=300)`，对应 ROS 同名事务及 HTTP
+`experimental/holding-damping/adopt-bounded`。仅对已经完成、仍锁定的降阻尼端点
+申请 300–360 秒全新原始反馈观察；控制器检查逐帧峰值、位置范围、完整窗口 RMS、
+电流波动、反馈新鲜度及原保持身份。它不更改增益、目标或积分，不启动轨迹。
+成功状态 `adopted_bounded_hold` 只代表配置恢复，实物静止与精度验证字段仍为 false。
+原 `holding_gains_accept` 的静止合同不变；缺少此能力的控制器明确拒绝，客户端
+不回退 HTTP、不自动重试。中断后的再次请求必须显式发出，并从零观察完整窗口。

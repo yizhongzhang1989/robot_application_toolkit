@@ -161,6 +161,7 @@ def test_clock_rollback_cannot_make_old_commands_valid_after_cache_expiry():
         "holding_stiffness",
         "holding_stiffness_reduction",
         "holding_gains_accept",
+        "holding_derating_adopt",
         "derate_holding_damping",
         "paired_holding_stiffness",
         "holding_effort_reduction",

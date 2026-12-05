@@ -38,6 +38,7 @@ def test_optional_gain_operations_use_ros_with_no_http_fallback(monkeypatch):
         "holding_stiffness",
         "holding_stiffness_reduction",
         "holding_gains_accept",
+        "holding_derating_adopt",
         "derate_holding_damping",
         "paired_holding_stiffness",
         "holding_effort_reduction",
@@ -61,6 +62,8 @@ def test_optional_gain_operations_use_ros_with_no_http_fallback(monkeypatch):
             client.paired_holding_stiffness([2] * 6, {"pid": 1}, [3] * 6)
         with pytest.raises(RuntimeError, match="CONTROL_REQUIRED"):
             client.holding_effort_reduction(1, 0.4, {"pid": 1}, [3] * 6)
+        with pytest.raises(RuntimeError, match="CONTROL_REQUIRED"):
+            client.holding_derating_adopt("trial", [2] * 6, [0.3] * 6, {"pid": 1})
         assert calls == []
         client.acquire_control("dds-gain-client", 30)
         identity = {"pid": 1}
@@ -78,6 +81,17 @@ def test_optional_gain_operations_use_ros_with_no_http_fallback(monkeypatch):
         ]
         assert calls[1][1] == dict(duration_s=4.0, disabled_reset=False, restore=True)
         assert calls[-1][1]["experiment_id"] == "trial"
+        client.holding_derating_adopt("derated", [2] * 6, [0.3] * 6, identity)
+        assert calls[-1] == (
+            "holding_derating_adopt",
+            dict(
+                experiment_id="derated",
+                target_kp=[2] * 6,
+                target_kd=[0.3] * 6,
+                native_identity=identity,
+                observation_s=300.0,
+            ),
+        )
         client.derate_holding_damping([1] * 6, identity, [2] * 6, resume_id="saved")
         assert calls[-1] == (
             "derate_holding_damping",

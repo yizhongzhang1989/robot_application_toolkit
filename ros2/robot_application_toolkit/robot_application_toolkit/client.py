@@ -289,6 +289,22 @@ class RobotClient:
             ),
         )
 
+    def holding_derating_adopt(
+        self, experiment_id, target_kp, target_kd, native_identity, observation_s=300.0
+    ):
+        """Observe a completed downward recovery; never certifies stationary or TCP accuracy."""
+        return self._request(
+            "POST",
+            "experimental/holding-damping/adopt-bounded",
+            dict(
+                experiment_id=experiment_id,
+                target_kp=list(target_kp),
+                target_kd=list(target_kd),
+                native_identity=native_identity,
+                observation_s=observation_s,
+            ),
+        )
+
     def servo_pose(self, pose):
         return self._request("POST", "stream/tcp", dict(pose=pose))
 
