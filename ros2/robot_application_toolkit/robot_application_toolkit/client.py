@@ -175,6 +175,7 @@ class RobotClient:
         duration_s=30.0,
         resume_id=None,
         velocity_limits=None,
+        extend=False,
     ):
         """Optional bounded oscillating-hold recovery; never changes the held target."""
         return self._request(
@@ -187,6 +188,7 @@ class RobotClient:
                 duration_s=duration_s,
                 resume_id=resume_id,
                 **({} if velocity_limits is None else {"velocity_limits": list(velocity_limits)}),
+                **({"extend": extend} if extend is not False else {}),
             ),
         )
 

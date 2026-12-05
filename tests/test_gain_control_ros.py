@@ -92,6 +92,8 @@ def test_optional_gain_operations_use_ros_with_no_http_fallback(monkeypatch):
         limits = [0.02, 0.02, 0.02, 0.9, 0.2, 0.02]
         client.derate_holding_damping([1] * 6, identity, [2] * 6, velocity_limits=limits)
         assert calls[-1][1]["velocity_limits"] == limits
+        client.derate_holding_damping([0.5] * 6, identity, [2] * 6, resume_id="saved", extend=True)
+        assert calls[-1][1]["extend"] is True and calls[-1][1]["resume_id"] == "saved"
         frames = [dict(can_id=0x15A + i, data=bytes(range(8))) for i in range(6)]
         client.paired_holding_stiffness([2] * 6, identity, [3] * 6, frames)
         assert calls[-1][0] == "paired_holding_stiffness"
