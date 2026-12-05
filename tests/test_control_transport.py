@@ -163,6 +163,7 @@ def test_clock_rollback_cannot_make_old_commands_valid_after_cache_expiry():
         "holding_gains_accept",
         "derate_holding_damping",
         "paired_holding_stiffness",
+        "holding_effort_reduction",
     ],
 )
 def test_optional_gain_operations_require_lease_and_are_not_repeated(operation):

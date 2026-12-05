@@ -204,3 +204,23 @@ def test_paired_stiffness_serializes_native_bytes_and_explicit_recovery(endpoint
     client.paired_holding_stiffness([2] * 6, {"pid": 1}, [3] * 6, resume_id="saved", restore=True)
     assert calls[-1][2]["reference_frames"] is None
     assert calls[-1][2]["resume_id"] == "saved" and calls[-1][2]["restore"] is True
+
+
+def test_effort_reduction_transmits_signed_endpoint_and_explicit_recovery(endpoint):
+    client, calls = endpoint
+    frames = [dict(can_id=0x15A + i, data=bytes(range(8))) for i in range(6)]
+    client.holding_effort_reduction(2, -0.4, {"pid": 1}, [3] * 6, frames, duration_s=10.0)
+    assert calls[-1][1] == "/api/experimental/holding-effort-reduction"
+    assert calls[-1][2] == dict(
+        joint=2,
+        target_equivalent_nm=-0.4,
+        native_identity={"pid": 1},
+        effort_limits=[3] * 6,
+        reference_frames=[dict(can_id=f["can_id"], data=list(f["data"])) for f in frames],
+        duration_s=10.0,
+        resume_id=None,
+        restore=False,
+    )
+    client.holding_effort_reduction(2, -0.4, {"pid": 1}, [3] * 6, resume_id="saved", restore=True)
+    assert calls[-1][2]["reference_frames"] is None
+    assert calls[-1][2]["resume_id"] == "saved" and calls[-1][2]["restore"] is True

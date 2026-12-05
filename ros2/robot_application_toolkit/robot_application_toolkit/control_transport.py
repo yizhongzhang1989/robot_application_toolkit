@@ -41,6 +41,7 @@ OPERATIONS = READS | {
     "holding_gains_accept",
     "derate_holding_damping",
     "paired_holding_stiffness",
+    "holding_effort_reduction",
 }
 TOKENLESS = READS | {"acquire_control", "stop", "request_status"}
 IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")

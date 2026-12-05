@@ -240,6 +240,37 @@ class RobotClient:
             ),
         )
 
+    def holding_effort_reduction(
+        self,
+        joint,
+        target_equivalent_nm,
+        native_identity,
+        effort_limits,
+        reference_frames=None,
+        duration_s=4.0,
+        resume_id=None,
+        restore=False,
+    ):
+        """Optional fixed-gain recovery; equivalent effort is not measured contact force."""
+        return self._request(
+            "POST",
+            "experimental/holding-effort-reduction",
+            dict(
+                joint=joint,
+                target_equivalent_nm=target_equivalent_nm,
+                native_identity=native_identity,
+                effort_limits=list(effort_limits),
+                reference_frames=(
+                    None
+                    if reference_frames is None
+                    else [dict(can_id=f["can_id"], data=list(f["data"])) for f in reference_frames]
+                ),
+                duration_s=duration_s,
+                resume_id=resume_id,
+                restore=restore,
+            ),
+        )
+
     def holding_gains_accept(
         self, experiment_id, target_kp, target_kd, native_identity, observation_s=5.0
     ):

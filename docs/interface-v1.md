@@ -163,3 +163,16 @@ duration_s=4.0, resume_id=None, restore=False)` 转发到支持
 发送确认及重启时按原生实际保留的位置和增益恢复。客户端不自动重试或回滚，
 响应丢失后先只读核对事务状态。ROS 使用同一租约和实例核对，不回退 HTTP。
 保持参考改变不重写失败运动或实测位置，也不构成精度、标定或接触验收。
+
+## 可选固定增益的保持支撑减小
+
+`holding_effort_reduction(joint, target_equivalent_nm, native_identity, effort_limits,
+reference_frames=None, duration_s=4.0, resume_id=None, restore=False)` 需要控制器声明
+`experimental_holding_effort_reduction`。轴号从 1 开始，终值为带符号的原生报文
+等效力矩，并非测得接触力。客户端传递请求，不自行选择轴号、补偿或卸载方向。
+HTTP 路径为 `experimental/holding-effort-reduction`，ROS 操作为
+`holding_effort_reduction`。租约、实例、期限和去重语义与其它控制事务一致，无 HTTP 回退。
+首次请求携带六条独立观察的原生报文；显式恢复携带同一事务 ID 和全部原参数，
+省略报文。`restore=true` 请求返回原支撑，不能自动重试或自动反向恢复。
+控制器负责有限检查点、原生实际参考确认、逐帧监测和恢复锁。增益保持不变时仍须
+验证完整参考终点；客户端响应不代表物理停车、接触或精度验收。
