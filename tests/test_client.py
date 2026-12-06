@@ -206,6 +206,18 @@ def test_paired_stiffness_serializes_native_bytes_and_explicit_recovery(endpoint
     assert calls[-1][2]["resume_id"] == "saved" and calls[-1][2]["restore"] is True
 
 
+def test_paired_damping_serializes_native_bytes_and_explicit_recovery(endpoint):
+    client, calls = endpoint
+    frames = [dict(can_id=0x15A + i, data=bytes(range(8))) for i in range(6)]
+    client.paired_holding_damping([2] * 6, {"pid": 1}, [3] * 6, frames)
+    assert calls[-1][1] == "/api/experimental/holding-damping/paired"
+    assert calls[-1][2]["reference_frames"][0]["data"] == list(range(8))
+    assert calls[-1][2]["resume_id"] is None and calls[-1][2]["restore"] is False
+    client.paired_holding_damping([2] * 6, {"pid": 1}, [3] * 6, resume_id="saved", restore=True)
+    assert calls[-1][2]["reference_frames"] is None
+    assert calls[-1][2]["resume_id"] == "saved" and calls[-1][2]["restore"] is True
+
+
 def test_effort_reduction_transmits_signed_endpoint_and_explicit_recovery(endpoint):
     client, calls = endpoint
     frames = [dict(can_id=0x15A + i, data=bytes(range(8))) for i in range(6)]

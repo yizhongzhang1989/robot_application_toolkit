@@ -168,6 +168,17 @@ duration_s=4.0, resume_id=None, restore=False)` 转发到支持
 响应丢失后先只读核对事务状态。ROS 使用同一租约和实例核对，不回退 HTTP。
 保持参考改变不重写失败运动或实测位置，也不构成精度、标定或接触验收。
 
+## 可选阻尼与保持参考的成对更新
+
+`paired_holding_damping(target_kd, native_identity, effort_limits, reference_frames=None,
+duration_s=4.0, resume_id=None, restore=False)` 需要控制器声明
+`experimental_paired_holding_damping`。HTTP 路径为 `experimental/holding-damping/paired`，
+ROS 操作为 `paired_holding_damping`。它与刚度成对事务使用相同租约、实例、期限和
+不自动重试的语义，但恢复记录不能混用。客户端只序列化原生报文字节，不计算补偿。
+首次请求携带独立观察的六轴报文；显式恢复使用原事务 ID、原阻尼端点、身份和限制，
+省略报文。`restore=true` 返回保存的原阻尼与原保持参考。控制器负责原子发布、
+持久意图、原生保留值核对、逐帧监测及普通控制锁；客户端响应不验收实体停止或精度。
+
 ## 可选固定增益的保持支撑减小
 
 `holding_effort_reduction(joint, target_equivalent_nm, native_identity, effort_limits,

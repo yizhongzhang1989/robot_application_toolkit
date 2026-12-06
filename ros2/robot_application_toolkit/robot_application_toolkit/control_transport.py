@@ -42,6 +42,7 @@ OPERATIONS = READS | {
     "holding_derating_adopt",
     "derate_holding_damping",
     "paired_holding_stiffness",
+    "paired_holding_damping",
     "holding_effort_reduction",
 }
 TOKENLESS = READS | {"acquire_control", "stop", "request_status"}

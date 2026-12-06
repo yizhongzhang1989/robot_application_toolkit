@@ -41,6 +41,7 @@ def test_optional_gain_operations_use_ros_with_no_http_fallback(monkeypatch):
         "holding_derating_adopt",
         "derate_holding_damping",
         "paired_holding_stiffness",
+        "paired_holding_damping",
         "holding_effort_reduction",
     ):
         setattr(controller, operation, record(operation))
@@ -60,6 +61,8 @@ def test_optional_gain_operations_use_ros_with_no_http_fallback(monkeypatch):
             client.hold_reference("capture", {"pid": 1}, [0.0] * 6)
         with pytest.raises(RuntimeError, match="CONTROL_REQUIRED"):
             client.paired_holding_stiffness([2] * 6, {"pid": 1}, [3] * 6)
+        with pytest.raises(RuntimeError, match="CONTROL_REQUIRED"):
+            client.paired_holding_damping([1] * 6, {"pid": 1}, [3] * 6)
         with pytest.raises(RuntimeError, match="CONTROL_REQUIRED"):
             client.holding_effort_reduction(1, 0.4, {"pid": 1}, [3] * 6)
         with pytest.raises(RuntimeError, match="CONTROL_REQUIRED"):
@@ -113,6 +116,12 @@ def test_optional_gain_operations_use_ros_with_no_http_fallback(monkeypatch):
         assert calls[-1][0] == "paired_holding_stiffness"
         assert calls[-1][1]["reference_frames"][0]["data"] == list(range(8))
         client.paired_holding_stiffness([2] * 6, identity, [3] * 6, resume_id="saved", restore=True)
+        assert calls[-1][1]["resume_id"] == "saved" and calls[-1][1]["restore"] is True
+        assert calls[-1][1]["reference_frames"] is None
+        client.paired_holding_damping([1] * 6, identity, [3] * 6, frames)
+        assert calls[-1][0] == "paired_holding_damping"
+        assert calls[-1][1]["reference_frames"][0]["data"] == list(range(8))
+        client.paired_holding_damping([1] * 6, identity, [3] * 6, resume_id="saved", restore=True)
         assert calls[-1][1]["resume_id"] == "saved" and calls[-1][1]["restore"] is True
         assert calls[-1][1]["reference_frames"] is None
         client.holding_effort_reduction(1, 0.4, identity, [3] * 6, frames, duration_s=10.0)

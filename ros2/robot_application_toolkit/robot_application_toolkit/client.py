@@ -242,6 +242,35 @@ class RobotClient:
             ),
         )
 
+    def paired_holding_damping(
+        self,
+        target_kd,
+        native_identity,
+        effort_limits,
+        reference_frames=None,
+        duration_s=4.0,
+        resume_id=None,
+        restore=False,
+    ):
+        """Optional durable damping/reference pairs; no goal or accuracy acceptance."""
+        return self._request(
+            "POST",
+            "experimental/holding-damping/paired",
+            dict(
+                target_kd=list(target_kd),
+                native_identity=native_identity,
+                effort_limits=list(effort_limits),
+                duration_s=duration_s,
+                reference_frames=(
+                    None
+                    if reference_frames is None
+                    else [dict(can_id=f["can_id"], data=list(f["data"])) for f in reference_frames]
+                ),
+                resume_id=resume_id,
+                restore=restore,
+            ),
+        )
+
     def holding_effort_reduction(
         self,
         joint,
