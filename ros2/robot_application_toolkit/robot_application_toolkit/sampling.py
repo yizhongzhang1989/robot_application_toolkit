@@ -111,3 +111,49 @@ def observation_envelope(model_xml, info, frames, start, points, recorded):
         path_checks=len(path),
         envelope_scope="recorded TCP and model-checked inset joint segments, plus 0.02 m",
     )
+
+
+def reproject_recorded_path(model_xml, info, source_frames, frames, recorded):
+    """Recompute poses after a model-only change, retaining the original measurements."""
+    import hashlib
+    import xml.etree.ElementTree as ET
+
+    import numpy as np
+    from scipy.spatial.transform import Rotation
+
+    from .kinematic_calibration import UrdfChain
+    from .tool_geometry import pose_matrix
+
+    if (
+        {k: v for k, v in source_frames.items() if k != "model_sha256"}
+        != {k: v for k, v in frames.items() if k != "model_sha256"}
+        or not frames.get("model_sha256")
+        or frames["model_sha256"] != info.get("model_sha256")
+        or frames["model_sha256"] != hashlib.sha256(model_xml).hexdigest()
+    ):
+        raise ValueError("only an explicitly identified model change can reproject a path")
+    names = info["joint_names"]
+    if not recorded or any(p["joint_names"] != names for p in recorded):
+        raise ValueError("recorded joint identity differs from current robot")
+    root = ET.fromstring(model_xml)
+    last = root.find(f"joint[@name='{names[-1]}']")
+    if last is None:
+        raise ValueError("robot model does not contain the declared joint chain")
+    chain = UrdfChain(
+        model_xml, base_link=info["base_frame"], tip_link=last.find("child").get("link")
+    )
+    if chain.names != names:
+        raise ValueError("robot model joint order differs from measured feedback")
+    offsets = np.asarray(info.get("angle_offsets", [0.0] * len(names)))
+    poses = chain.forward(np.array([p["positions"] for p in recorded]) + offsets) @ pose_matrix(
+        frames["tool"]
+    )
+    result = copy.deepcopy(recorded)
+    for point, pose in zip(result, poses):
+        point["source_pose"] = point["pose"]
+        point["pose"] = dict(
+            position=pose[:3, 3].tolist(),
+            orientation=Rotation.from_matrix(pose[:3, :3]).as_quat().tolist(),
+        )
+        point["pose_source"] = "current model FK from original measured joints"
+    return result

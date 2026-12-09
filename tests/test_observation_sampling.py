@@ -1,11 +1,16 @@
 import copy
+import hashlib
 import threading
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from robot_application_toolkit.ros2_controller import Ros2ManagedControllerMixin
-from robot_application_toolkit.sampling import observation_envelope, observation_targets
+from robot_application_toolkit.sampling import (
+    observation_envelope,
+    observation_targets,
+    reproject_recorded_path,
+)
 
 
 def test_limit_projection_preserves_dragged_positions_and_rejects_large_correction():
@@ -52,6 +57,24 @@ def test_workspace_includes_limit_adjustment_and_checks_model_against_feedback()
     bounds = observation_envelope(xml, info, frames, start, points, recorded)
     assert bounds["workspace_max"][0] > start["tcp_pose"]["position"][0] + 0.04
     assert points[0]["execution_pose"]["position"] == pytest.approx(pose(0.9)["position"])
+    revised = xml.replace(b"<axis", b'<origin xyz="0.01 0 0" rpy="0 0 0.02"/><axis')
+    digest = hashlib.sha256(revised).hexdigest()
+    current_frames = dict(frames, model_sha256=digest)
+    current_info = dict(info, model_sha256=digest)
+    original = copy.deepcopy(recorded)
+    reprojected = reproject_recorded_path(revised, current_info, frames, current_frames, recorded)
+    assert recorded == original
+    assert reprojected[0]["positions"] == recorded[0]["positions"]
+    assert reprojected[0]["source_pose"] == recorded[0]["pose"]
+    expected = pose(1.055)
+    expected["position"][0] += 0.01
+    np.testing.assert_allclose(reprojected[0]["pose"]["position"], expected["position"], atol=1e-12)
+    np.testing.assert_allclose(
+        reprojected[0]["pose"]["orientation"], expected["orientation"], atol=1e-12
+    )
+    for changed in (dict(current_frames, revision=1), dict(current_frames, model_sha256="wrong")):
+        with pytest.raises(ValueError, match="model change"):
+            reproject_recorded_path(revised, current_info, frames, changed, recorded)
     start["tcp_pose"]["position"][0] += 0.01
     with pytest.raises(ValueError, match="FK differs"):
         observation_envelope(xml, info, frames, start, points, recorded)
