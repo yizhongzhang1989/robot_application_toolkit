@@ -210,7 +210,24 @@ class ConsoleControl:
                 duration = max(
                     1.0, 1.875 * max(abs(a - b) for a, b in zip(target, state["positions"])) / 0.1
                 )
-                return self.client.movej(target, duration=duration)
+                options = {}
+                if "joint_goal_tolerances" in payload:
+                    tolerances = payload["joint_goal_tolerances"]
+                    if "per_motion_joint_tolerance" not in info["capabilities"]:
+                        raise ValueError(
+                            "controller does not support per-motion observation tolerances"
+                        )
+                    if (
+                        not isinstance(tolerances, list)
+                        or len(tolerances) != len(names)
+                        or any(
+                            type(v) not in (int, float) or not math.isfinite(v) or not 0 < v <= 0.1
+                            for v in tolerances
+                        )
+                    ):
+                        raise ValueError("observation joint tolerances must be in (0, 0.1] rad")
+                    options["joint_goal_tolerances"] = list(tolerances)
+                return self.client.movej(target, duration=duration, **options)
             if operation == "joint_step":
                 index, delta = payload.get("joint"), payload.get("delta")
                 if (

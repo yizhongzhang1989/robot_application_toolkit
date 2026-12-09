@@ -69,7 +69,33 @@ class Ros2ManagedControllerMixin:
                 raise RuntimeError("Stop the current motion before submitting another plan")
             return np.asarray(data["positions"], dtype=float), self._epoch
 
-    def _submit(self, plan, kind, epoch):
+    def movej(self, positions, duration=None, *, joint_goal_tolerances=None):
+        tolerances = None
+        if joint_goal_tolerances is not None:
+            if (
+                not isinstance(joint_goal_tolerances, list)
+                or len(joint_goal_tolerances) != len(self.model.names)
+                or any(
+                    type(v) not in (int, float) or not np.isfinite(v) or not 0 < v <= 0.1
+                    for v in joint_goal_tolerances
+                )
+                or type(duration) not in (int, float)
+                or not np.isfinite(duration)
+                or duration <= 0
+            ):
+                raise ValueError(
+                    "per-motion joint tolerances require timed motion and values in (0, 0.1] rad"
+                )
+            tolerances = np.asarray(joint_goal_tolerances, dtype=float)
+        start, epoch = self._prepare()
+        return self._submit(
+            self.planner.movej(start, positions, duration),
+            "movej",
+            epoch,
+            joint_goal_tolerances=tolerances,
+        )
+
+    def _submit(self, plan, kind, epoch, *, joint_goal_tolerances=None):
         with self._lock:
             self._ready()
             if epoch != self._epoch:
@@ -82,6 +108,14 @@ class Ros2ManagedControllerMixin:
             self._action_handle = self._action_result = None
             self._action_succeeded = plan.duration == 0
             self._settled_since = None
+            # A request-specific observation envelope never changes controller defaults.
+            self._motion_joint_tolerances = np.array(
+                self.joint_goal_tolerances
+                if joint_goal_tolerances is None
+                else joint_goal_tolerances,
+                dtype=float,
+                copy=True,
+            )
             try:
                 self.backend.select(selected)
                 if plan.duration == 0:
@@ -89,7 +123,7 @@ class Ros2ManagedControllerMixin:
                 else:
                     self._action_handle, self._action_result = self.backend.trajectory(
                         plan,
-                        self.joint_goal_tolerances,
+                        self._motion_joint_tolerances,
                         self.goal_velocity_tolerance,
                         self.goal_timeout,
                     )
@@ -114,6 +148,7 @@ class Ros2ManagedControllerMixin:
                 duration=plan.duration,
                 direct_target=plan.duration == 0,
                 error=None,
+                joint_goal_tolerances=self._motion_joint_tolerances.tolist(),
             )
             self._mode, self._error = kind, None
             self._epoch += 1
@@ -231,11 +266,13 @@ class Ros2ManagedControllerMixin:
         )
         data["control_framework"] = "ros2_control"
         data["position_source"] = measured.get("position_source")
+        data["joint_goal_tolerances"] = self.joint_goal_tolerances.tolist()
         data["calibration_available"] = False
         data["capabilities"] = [
             "ros2_control",
             "trajectory",
             "movej",
+            "per_motion_joint_tolerance",
             "movel",
             "movec",
             "servo_joints",
@@ -332,7 +369,7 @@ class Ros2ManagedControllerMixin:
             settled = (
                 self._action_succeeded
                 and np.all(
-                    np.abs(np.asarray(data["positions"]) - self._q) <= self.joint_goal_tolerances
+                    np.abs(np.asarray(data["positions"]) - self._q) <= self._motion_joint_tolerances
                 )
                 and max(abs(x) for x in data["velocities"]) <= self.goal_velocity_tolerance
             )

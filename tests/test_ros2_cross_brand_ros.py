@@ -93,11 +93,21 @@ def test_same_joint_cartesian_and_servo_workflow(robot):
     client.acquire_control("shared-workflow", ttl_s=30.0)
     client.enable()
     initial = client.state()["positions"]
+    assert "per_motion_joint_tolerance" in client.info()["capabilities"]
+    observation_target = list(initial)
+    observation_target[-1] += 0.025
+    observed = client.movej(
+        observation_target, duration=1.0, joint_goal_tolerances=[0.08] * len(names)
+    )
+    completed(client, observed)
+    assert observed["joint_goal_tolerances"] == [0.08] * len(names)
+    assert client.info()["joint_goal_tolerances"] == [0.01] * len(names)
     # The upper workflow never branches on joint count, robot type, or SDK.
     target = list(initial)
     target[-1] += 0.04
     motion = client.movej(target, duration=0.0)
     assert motion["direct_target"]
+    assert motion["joint_goal_tolerances"] == [0.01] * len(names)
     completed(client, motion)
     assert abs(client.state()["positions"][-1] - initial[-1]) > 0.03
     motion = client.movej(initial, duration=0.6)

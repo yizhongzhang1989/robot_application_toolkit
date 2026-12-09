@@ -101,8 +101,11 @@ class RobotClient:
     def motion(self, motion_id):
         return self._request("GET", "motions/" + quote(motion_id, safe=""))
 
-    def movej(self, positions, duration=None):
-        return self._request("POST", "movej", dict(positions=list(positions), duration=duration))
+    def movej(self, positions, duration=None, *, joint_goal_tolerances=None):
+        payload = dict(positions=list(positions), duration=duration)
+        if joint_goal_tolerances is not None:
+            payload["joint_goal_tolerances"] = list(joint_goal_tolerances)
+        return self._request("POST", "movej", payload)
 
     def movel(self, pose, **options):
         return self._request("POST", "movel", dict(pose=pose, **options))
