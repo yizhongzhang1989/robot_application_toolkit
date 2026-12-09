@@ -78,6 +78,35 @@ def until(predicate):
         time.sleep(0.01)
 
 
+def test_observation_hold_freezes_measured_joints_and_retains_lease():
+    client = Client()
+    client.value.update(velocities=[0.0], positions=[0.123], timestamp=time.time())
+    original = client.info
+    client.info = lambda: {**original(), "capabilities": ["movej", "ros2_control"]}
+    calls = []
+
+    def movej(target, duration):
+        calls.append((list(target), duration))
+        return {"id": "hold", "status": "running", "direct_target": True}
+
+    client.movej = movej
+    control = ConsoleControl(client, "sim")
+    try:
+        key = control.acquire(interlock_confirmed=True)
+        control.execute(key, "enable")
+        held = control.execute(key, "hold_observation")
+        assert calls == [([0.123], 0.0)]
+        assert held["measured_target"]["positions"] == [0.123]
+        assert client.value["control_lease"]["owner"] == control.owner
+        for velocity in ([0.03], [float("nan")], []):
+            client.value["velocities"] = velocity
+            with pytest.raises(RuntimeError, match="settle"):
+                control.execute(key, "hold_observation")
+        assert len(calls) == 1
+    finally:
+        control.close()
+
+
 def test_control_acquisition_is_passive_and_commands_require_identity():
     client = Client()
     control = ConsoleControl(client, "sim")

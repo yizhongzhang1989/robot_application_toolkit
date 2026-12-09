@@ -169,6 +169,7 @@ class ConsoleControl:
             "joint_step",
             "move_pose",
             "move_joints",
+            "hold_observation",
             "twist",
         }:
             raise ValueError("unsupported teaching operation")
@@ -176,7 +177,8 @@ class ConsoleControl:
             state = self.check(
                 session,
                 enabled=operation not in {"enable", "disable"},
-                idle=operation in {"enable", "joint_step", "move_pose", "move_joints"}
+                idle=operation
+                in {"enable", "joint_step", "move_pose", "move_joints", "hold_observation"}
                 or (operation == "freedrive" and payload.get("enabled") is True),
             )
             info = self.info
@@ -190,6 +192,34 @@ class ConsoleControl:
                 return self.client.freedrive(payload["enabled"])
             if state["mode"] == "freedrive":
                 raise RuntimeError("exit freedrive before another teaching operation")
+            if operation == "hold_observation":
+                if "ros2_control" not in info["capabilities"]:
+                    raise ValueError(
+                        "measured observation hold requires the standard controller backend"
+                    )
+                velocity = state.get("velocities")
+                if (
+                    not isinstance(velocity, list)
+                    or len(velocity) != len(state["joint_names"])
+                    or any(type(v) not in (int, float) or not math.isfinite(v) for v in velocity)
+                    or max(abs(v) for v in velocity) > 0.02
+                ):
+                    raise RuntimeError(
+                        "wait for the sampling motion to settle before observation hold"
+                    )
+                # The standard direct-target movej switches to the position controller.
+                # Freeze this measured position rather than continuing to pull toward
+                # the original taught goal after its observation tolerance was reached.
+                motion = self.client.movej(state["positions"], duration=0.0)
+                return {
+                    **motion,
+                    "measured_target": {
+                        "positions": list(state["positions"]),
+                        "joint_names": list(state["joint_names"]),
+                        "timestamp": state.get("timestamp"),
+                        "frames": copy.deepcopy(state["frames"]),
+                    },
+                }
             if operation == "move_joints":
                 target, names = payload.get("positions"), payload.get("joint_names")
                 if (
