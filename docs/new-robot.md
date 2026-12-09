@@ -2,6 +2,8 @@
 
 新型号创建独立仓库，例如 `ur_control`、`duco_control`。本仓库不添加厂商 SDK 分支。
 首先实现 [接口 v1](interface-v1.md)，然后用这里的通用工具验收。
+ros2_control 驱动入口、Python SDK 适配与标定采集要求见
+[机械臂接入契约](robot_adapter_contract.md)。
 
 ## 推荐开发顺序
 

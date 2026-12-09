@@ -4,6 +4,7 @@ This module never owns a driver or bypasses its controller. All state, control l
 interlocks, motion completion and stop semantics remain in that controller.
 """
 
+import base64
 import copy
 import hashlib
 import json
@@ -13,7 +14,16 @@ import threading
 import time
 import uuid
 
-READS = {"info", "state", "frames", "settings", "motion"}
+READS = {
+    "info",
+    "state",
+    "frames",
+    "settings",
+    "motion",
+    "calibration",
+    "calibration_file",
+    "load_settings",
+}
 OPERATIONS = READS | {
     "enable",
     "disable",
@@ -44,6 +54,11 @@ OPERATIONS = READS | {
     "paired_holding_stiffness",
     "paired_holding_damping",
     "holding_effort_reduction",
+    "holding_probe",
+    "save_settings",
+    "restore_settings",
+    "start_calibration",
+    "apply_calibration",
 }
 TOKENLESS = READS | {"acquire_control", "stop", "request_status"}
 IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
@@ -193,6 +208,17 @@ class ControlDispatcher:
             else:
                 with self.control_scope(token or None):
                     result = method(**payload)
+                if operation == "calibration_file":
+                    # The controller validates allowed job/file names; never
+                    # expose a server-side filesystem path to the remote UI.
+                    with result.open("rb") as stream:
+                        content = stream.read(2 * 1024 * 1024 + 1)
+                    if len(content) > 2 * 1024 * 1024:
+                        raise ValueError("calibration download exceeds 2 MiB")
+                    result = {
+                        "name": result.name,
+                        "base64": base64.b64encode(content).decode("ascii"),
+                    }
                 try:
                     response = self._response(request_id, True, "OK", result)
                 except (TypeError, ValueError, RecursionError):

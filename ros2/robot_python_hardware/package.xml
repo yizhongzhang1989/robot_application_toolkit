@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>robot_python_hardware</name><version>0.1.0</version>
+  <description>ros2_control SystemInterface for Python robot SDK adapters</description>
+  <maintainer email="yizhongzhang1989@users.noreply.github.com">Robot Application Toolkit contributors</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>hardware_interface</depend><depend>controller_manager_msgs</depend>
+  <depend>pluginlib</depend><depend>rclcpp</depend><depend>std_msgs</depend><depend>std_srvs</depend>
+  <depend>rcl_interfaces</depend>
+  <build_depend>python3-dev</build_depend><build_depend>pybind11-dev</build_depend>
+  <exec_depend>python3</exec_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

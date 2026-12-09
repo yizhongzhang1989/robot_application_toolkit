@@ -1,0 +1,5 @@
+<library path="robot_python_system">
+  <class name="robot_python_hardware/System" type="robot_python_hardware::System" base_class_type="hardware_interface::SystemInterface">
+    <description>In-process Python SDK binding; controller_manager owns joint execution.</description>
+  </class>
+</library>

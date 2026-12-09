@@ -46,3 +46,6 @@ ROS 客户端没有 HTTP 回退或自动重试，接口包与失效契约见 [�
 [状态服务](../ros2/robot_status_redis/README.md)。ROS 状态客户端和遥操节点使用相同
 类型化参数入口；SpaceMouse launch 可读取同一文件并向原生驱动传标准参数。
 已运行进程必须经显式重新部署才采用新配置，不因新增包而自动改变。
+
+跨机械臂 ros2_control 传输、应用生命周期、Dashboard 与 Python SDK 硬件插件的职责、
+实测范围和未完成项见 [ros2_control 接入](ros2-control.md)。

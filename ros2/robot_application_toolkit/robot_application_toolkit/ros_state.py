@@ -14,6 +14,12 @@ from .control_transport import finite_json
 
 
 class RosRobotClient(RobotClient):
+    """Use ``namespace`` for robot endpoints; ``node_namespace`` places the client node.
+
+    Named application roles can set both node arguments. Independent clients
+    retain unique names by default, including executors created by ``fork()``.
+    """
+
     def __init__(
         self,
         url=None,
@@ -29,6 +35,7 @@ class RosRobotClient(RobotClient):
         config_file=None,
         config_key="",
         node_name=None,
+        node_namespace=None,
     ):
         # The former (url, namespace) call shape remains accepted, but URL is never used.
         if namespace is None:
@@ -73,6 +80,7 @@ class RosRobotClient(RobotClient):
         rclpy.init(context=self._context, signal_handler_options=SignalHandlerOptions.NO)
         self._node = Node(
             node_name or "station_robot_feedback_" + uuid.uuid4().hex[:12],
+            namespace=node_namespace,
             context=self._context,
             use_global_arguments=False,
         )
@@ -136,6 +144,7 @@ class RosRobotClient(RobotClient):
         """Independent ROS executor for cleanup, preserving this exact lease and server identity."""
         return type(self)(
             namespace=self.namespace,
+            node_namespace=self._node.get_namespace(),
             timeout=self.timeout if timeout is None else timeout,
             control_token=self.control_token,
             server_instance=self.server_instance,
@@ -144,6 +153,24 @@ class RosRobotClient(RobotClient):
             read_only=self.read_only,
             declared_info=self.declared_info,
         )
+
+    def scoped(self, control_token=None):
+        """Request-local identity over this client's shared transport.
+
+        The owner must outlive scopes. Closing a scope never closes the shared
+        executor; lease and server identity changes remain local to the request.
+        """
+        from robot_application_interfaces.srv import Control
+
+        with self._service_lock:
+            if self._closed or getattr(self, "_shared_owner", self)._closed:
+                raise RuntimeError("ROS client is closed")
+            if self._service is None and not self.read_only:
+                self._service = self._node.create_client(Control, self.control_service)
+            scoped = copy.copy(self)
+        scoped.control_token, scoped.server_instance = control_token, None
+        scoped._shared_owner = self
+        return scoped
 
     def _rpc(self, operation, payload=None, *, timeout=None):
         if self.read_only:
@@ -158,9 +185,9 @@ class RosRobotClient(RobotClient):
         payload_json = json.dumps(payload or {}, allow_nan=False)
         deadline = time.monotonic() + budget
         with self._service_lock:
-            if self._closed:
+            if self._closed or getattr(self, "_shared_owner", self)._closed:
                 raise RuntimeError("ROS client is closed")
-            if self._service is None:
+            if self._service is None and not self.read_only:
                 self._service = self._node.create_client(Control, self.control_service)
             service = self._service
         if not service.wait_for_service(timeout_sec=max(0.0, deadline - time.monotonic())):
@@ -268,6 +295,12 @@ class RosRobotClient(RobotClient):
             self._condition.notify_all()
 
     def state(self):
+        if hasattr(self, "_shared_owner"):
+            if self._closed:
+                raise RuntimeError("ROS client is closed")
+            return self._shared_owner.state()
+        if self._closed:
+            raise RuntimeError("ROS client is closed")
         with self._condition:
             if self._state is None:
                 self._condition.wait(timeout=min(self.timeout, 0.5))
@@ -275,10 +308,14 @@ class RosRobotClient(RobotClient):
             if self._state is None or elapsed > 0.2:
                 raise RuntimeError("ROS robot state is missing, invalid or stale")
             state = copy.deepcopy(self._state)
-        state["feedback_age"] = elapsed + state.get("feedback_age", 1.0)
+        age = state.get("feedback_age")
+        state["feedback_age"] = elapsed + age if age is not None else None
         return state
 
     def close(self):
+        if hasattr(self, "_shared_owner"):
+            self._closed = True
+            return
         if self._closed:
             return
         self._closed = True

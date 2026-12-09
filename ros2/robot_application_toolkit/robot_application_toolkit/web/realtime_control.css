@@ -1,0 +1,15 @@
+.realtime-panel { padding: 16px 20px; border-top: 1px solid #d5dfe6; background: #f8fafc; color: #23384a; }
+.realtime-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.realtime-heading label { display: flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; }
+.realtime-heading select, .realtime-heading input { color: inherit; background: white; border: 1px solid #bccbd5; border-radius: 6px; padding: 6px; font: inherit; }
+#realtime-rate { width: 65px; }
+#realtime-status { font-size: 12px; margin: 10px 0; }
+.realtime-joints { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px 18px; }
+.realtime-joint { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.realtime-joint input { flex: 1; width: 100%; min-width: 70px; accent-color: #16877e; touch-action: none; padding: 0; border: 0; height: 24px; margin: 0; box-shadow: none; background: transparent; }
+.realtime-joint output { width: 60px; text-align: right; font-variant-numeric: tabular-nums; }
+.realtime-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 11px; color: #586e7d; margin-top: 10px; }
+.realtime-panel [hidden], .realtime-panel[hidden] { display: none; }
+#realtime-spacemouse { border: 1px solid #16877e; border-radius: 6px; padding: 6px 12px; background: #16877e; color: white; cursor: pointer; }
+#realtime-spacemouse:disabled { opacity: .45; cursor: not-allowed; }
+#realtime-spacemouse-status { font-size: 12px; margin-left: 8px; }
