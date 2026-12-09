@@ -22,15 +22,37 @@ def fresh_state(client, mode, *, require_healthy=True):
         or not math.isfinite(timestamp)
         or not -0.5 <= time.time() - timestamp < 0.2
     ):
-        raise RuntimeError("robot source timestamp is invalid or stale")
+        raise RuntimeError(
+            "robot source timestamp is invalid or stale: "
+            f"timestamp={timestamp}, now={time.time()}, "
+            f"feedback_age={state.get('feedback_age')}"
+        )
     if (
         backend != mode
         or state.get("connected") is not True
         or (require_healthy and (state.get("errors") or state.get("mode") == "fault"))
         or not 0 <= state.get("feedback_age", math.inf) < 0.2
     ):
-        raise RuntimeError("fresh, fault-free feedback in the selected mode is required")
+        raise RuntimeError(
+            "fresh, fault-free feedback in the selected mode is required: "
+            f"backend={backend}, connected={state.get('connected')}, "
+            f"mode={state.get('mode')}, feedback_age={state.get('feedback_age')}, "
+            f"errors={state.get('errors')}"
+        )
     return state
+
+
+def physical_teaching_released(state):
+    physical = state.get("physical_teach") or {}
+    hardware = state.get("ros2_control") or {}
+    return (
+        state.get("mode") == "physical_teach_released"
+        and physical.get("active") is False
+        and physical.get("pending") is True
+        and state.get("command_ready") is False
+        and hardware.get("armed") is False
+        and hardware.get("claimed") is False
+    )
 
 
 class ConsoleControl:
@@ -74,7 +96,9 @@ class ConsoleControl:
                     )
                 epoch = self.epoch
             state = fresh_state(self.client, self.mode)
-            if state["mode"] not in {"idle", "disabled"} or state["control_lease"]["active"]:
+            if (
+                state["mode"] not in {"idle", "disabled"} and not physical_teaching_released(state)
+            ) or state["control_lease"]["active"]:
                 raise RuntimeError("robot must be idle and unowned")
             self.info = self.client.info()
             self.client.acquire_control(self.owner, ttl_s=3)
@@ -110,7 +134,11 @@ class ConsoleControl:
             or self.cancel.is_set()
             or self.clock() - self.heartbeat_at > 1.5
         ):
-            raise RuntimeError("teaching session missing, expired or interrupted")
+            raise RuntimeError(
+                "teaching session missing, expired or interrupted: "
+                f"heartbeat_age={self.clock() - self.heartbeat_at:.3f}s, "
+                f"active={self.session is not None}, cancelled={self.cancel.is_set()}"
+            )
 
     def check(self, session, *, enabled=True, idle=False):
         with self.lock:
@@ -123,20 +151,32 @@ class ConsoleControl:
             raise RuntimeError("teaching control ownership lost")
         if enabled and (state.get("enabled") is not True or not state.get("command_ready")):
             raise RuntimeError("explicitly enable the robot before teaching motion")
-        if idle and state["mode"] not in {"idle", "disabled"}:
+        if (
+            idle
+            and state["mode"] not in {"idle", "disabled"}
+            and not (not enabled and physical_teaching_released(state))
+        ):
             raise RuntimeError("robot must be idle")
         return state
 
     def execute(self, session, operation, payload=None):
         """A small teaching allowlist; long replay orchestration stays in the application."""
         payload = payload or {}
-        if operation not in {"enable", "disable", "freedrive", "joint_step", "move_pose", "twist"}:
+        if operation not in {
+            "enable",
+            "disable",
+            "freedrive",
+            "joint_step",
+            "move_pose",
+            "move_joints",
+            "twist",
+        }:
             raise ValueError("unsupported teaching operation")
         with self.commands:
             state = self.check(
                 session,
                 enabled=operation not in {"enable", "disable"},
-                idle=operation in {"enable", "joint_step", "move_pose"}
+                idle=operation in {"enable", "joint_step", "move_pose", "move_joints"}
                 or (operation == "freedrive" and payload.get("enabled") is True),
             )
             info = self.info
@@ -150,6 +190,27 @@ class ConsoleControl:
                 return self.client.freedrive(payload["enabled"])
             if state["mode"] == "freedrive":
                 raise RuntimeError("exit freedrive before another teaching operation")
+            if operation == "move_joints":
+                target, names = payload.get("positions"), payload.get("joint_names")
+                if (
+                    names != state["joint_names"]
+                    or not isinstance(target, list)
+                    or len(target) != len(names)
+                ):
+                    raise ValueError("recorded joints must match current joint identities")
+                for position, limit in zip(target, info["joint_limits"]):
+                    if (
+                        type(position) not in (int, float)
+                        or not math.isfinite(position)
+                        or not limit["lower"] <= position <= limit["upper"]
+                    ):
+                        raise ValueError("recorded joint target exceeds controller limits")
+                # The robot plans and executes the timed joint motion through its native
+                # trajectory controller; the calibration node never streams setpoints.
+                duration = max(
+                    1.0, 1.875 * max(abs(a - b) for a, b in zip(target, state["positions"])) / 0.1
+                )
+                return self.client.movej(target, duration=duration)
             if operation == "joint_step":
                 index, delta = payload.get("joint"), payload.get("delta")
                 if (
@@ -215,11 +276,15 @@ class ConsoleControl:
                     cleanup.control_token = None
                     cleanup.stop()
                     state = cleanup.query_state()
-                    if state["control_lease"]["active"] or state.get("mode") not in {
-                        "idle",
-                        "disabled",
-                        "fault",
-                    }:
+                    if state["control_lease"]["active"] or (
+                        state.get("mode")
+                        not in {
+                            "idle",
+                            "disabled",
+                            "fault",
+                        }
+                        and not physical_teaching_released(state)
+                    ):
                         raise RuntimeError("stop/revocation not confirmed")
         except Exception as exc:
             with self.lock:
@@ -236,7 +301,9 @@ class ConsoleControl:
                 if self.session or self.stopping:
                     raise RuntimeError("stop the teaching session before recovery")
             state = fresh_state(self.client, self.mode)
-            if state["control_lease"]["active"] or state["mode"] not in {"idle", "disabled"}:
+            if state["control_lease"]["active"] or (
+                state["mode"] not in {"idle", "disabled"} and not physical_teaching_released(state)
+            ):
                 raise RuntimeError("inspect and restore an idle, unowned controller first")
             with self.lock:
                 self.fault = None

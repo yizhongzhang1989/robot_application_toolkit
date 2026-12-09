@@ -54,3 +54,9 @@ or `robot-config --config-file FILE --node /node --output NEW.yaml` to export th
 same selected configuration as standard ROS parameter YAML. Existing files are
 not overwritten. Node identity and device-specific startup behavior remain the
 responsibility of the caller.
+
+## ROS 设备目录
+
+`devices` / `ros_devices` 提供版本化设备声明、实例冲突及过期处理，供工位和独立视觉
+节点共用；`feedback.validate_state` 校验基础机器人反馈。这些实现从工位参考包迁入，
+旧工位导入保留兼容转发，不维护第二份代码。导入不初始化 ROS；声明和订阅需显式创建。

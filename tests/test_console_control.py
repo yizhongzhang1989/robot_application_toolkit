@@ -144,11 +144,70 @@ def test_fault_feedback_remains_observable_but_never_authorizes_control():
     client = Client()
     client.value.update(mode="fault", errors=["hardware alarm"])
     assert fresh_state(client, "sim", require_healthy=False)["errors"] == ["hardware alarm"]
-    with pytest.raises(RuntimeError, match="fault-free"):
+    with pytest.raises(RuntimeError, match="fault-free") as rejected:
         fresh_state(client, "sim")
+    assert "mode=fault" in str(rejected.value)
+    assert "feedback_age=0.01" in str(rejected.value)
+    assert "hardware alarm" in str(rejected.value)
     control = ConsoleControl(client, "sim")
     try:
         with pytest.raises(RuntimeError, match="fault-free"):
+            control.acquire(interlock_confirmed=True)
+        assert client.events == []
+    finally:
+        control.close()
+
+
+def test_released_physical_teaching_requires_explicit_enable_before_recorded_motion():
+    client = Client()
+    client.value.update(
+        mode="physical_teach_released",
+        physical_teach=dict(active=False, pending=True),
+        ros2_control=dict(armed=False, claimed=False),
+    )
+    control = ConsoleControl(client, "sim")
+    try:
+        assert control.acknowledge()["motion_resumed"] is False
+        key = control.acquire(interlock_confirmed=True)
+        assert client.events == ["acquire"]
+        target = {"positions": [0.2], "joint_names": ["j1"]}
+        with pytest.raises(RuntimeError, match="enable"):
+            control.execute(key, "move_joints", target)
+        control.execute(key, "enable")
+        client.value.update(mode="idle", physical_teach=dict(active=False, pending=False))
+        control.execute(key, "move_joints", target)
+        assert client.events[-1] == ("movej", [0.2])
+        for invalid in [
+            dict(target, joint_names=["other"]),
+            dict(target, positions=[2.0]),
+            dict(target, positions=[float("nan")]),
+        ]:
+            with pytest.raises(ValueError):
+                control.execute(key, "move_joints", invalid)
+    finally:
+        control.close()
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"physical_teach": {"active": True, "pending": True}},
+        {"ros2_control": {"armed": True, "claimed": False}},
+        {"ros2_control": {"armed": False, "claimed": True}},
+        {"command_ready": True},
+    ],
+)
+def test_unconfirmed_physical_release_cannot_acquire(changes):
+    client = Client()
+    client.value.update(
+        mode="physical_teach_released",
+        physical_teach=dict(active=False, pending=True),
+        ros2_control=dict(armed=False, claimed=False),
+    )
+    client.value.update(changes)
+    control = ConsoleControl(client, "sim")
+    try:
+        with pytest.raises(RuntimeError, match="idle"):
             control.acquire(interlock_confirmed=True)
         assert client.events == []
     finally:
