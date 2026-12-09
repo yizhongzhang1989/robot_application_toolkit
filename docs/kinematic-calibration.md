@@ -39,3 +39,25 @@ HTTP 与原生 ROS 控制事务均支持，标准 `FollowJointTrajectory` 使用
 `validation_improved=true`。这只允许进一步实物验证，`physical_accuracy_verified`
 仍为 false。建议分别比较零位与尺寸模型，保留验证误差较小且参数更少的候选；
 用新视角复测后再显式部署到控制器和显示，不能自动改写所有同型号机器的 URDF。
+
+## 冻结候选后的复测与安装
+
+`identify_kinematics` 同时保存基线和修正模型的相机/板外参。调用方在结果的
+`provenance` 中记录全部原始 `view_ids`、`source_hashes`、固定相机内参、安装身份及
+工具坐标；随后使用新图像调用 `evaluate_kinematics(chain, identification, joints,
+board_to_camera, view_ids=..., source_hashes=...)`。该函数不重新拟合任何参数，拒绝
+少于六张、重复或与原辨识数据重叠的图像，并将结果绑定到辨识记录的规范 JSON 哈希。
+全部视图误差均保留，`accepted` 只表示模型在这些新光学观测上通过比较。
+
+显式部署文件结构为 `schema_version: 1`、`robot_instance_id`、`identification`
+和 `independent_validation`；后两项分别保存上述两个 API 的完整结果。通用
+`model_calibration.load_instance_calibration(nominal_urdf, file, instance_id=...)`
+校验实例身份、名义模型、关节顺序、允许参数及边界、验证记录哈希和数据独立性，
+返回紧凑描述和校正 URDF。`corrected_description(nominal_urdf, descriptor)` 让
+控制器、ROS 描述和网页从同一描述重建一致的模型；不需要向浏览器暴露文件路径。
+网格仍引用原资源，模型校正不修改反馈关节、执行器零点或关节限位。
+
+运行时应把输出 `model_sha256` 纳入坐标身份，使旧标定和执行计划失效。Piper 的
+标准 launch 已接入 `kinematic_calibration` 参数，且停用包含名义几何的专用 FK/IK，
+统一使用校正链。其它型号可复用相同辨识和描述接口，再接入自身模型/launch；不得
+只替换可视化模型。下一轮迭代保留全部旧记录，冻结新候选后再采独立图像复测。

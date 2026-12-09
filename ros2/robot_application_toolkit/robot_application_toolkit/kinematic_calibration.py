@@ -6,6 +6,7 @@ robot, and observable parameters are separated from camera/base gauge freedoms.
 
 import copy
 import hashlib
+import json
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -162,6 +163,13 @@ class UrdfChain:
         destination = Path(destination)
         if destination.exists():
             raise ValueError("corrected URDF destination already exists")
+        raw = self.description(parameters, corrections, resolve_meshes=True)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(raw)
+        return hashlib.sha256(raw).hexdigest()
+
+    def description(self, parameters, corrections, *, resolve_meshes=False):
+        """Correct only declared origins; preserve nominal joints, limits and mesh resources."""
         self.forward(np.zeros(len(self.names)), parameters=parameters, corrections=corrections)
         if any(abs(v) > p["bound"] for p, v in zip(parameters, corrections)):
             raise ValueError("correction exceeds the declared identification bounds")
@@ -184,13 +192,11 @@ class UrdfChain:
         # Instance artifacts are local. Preserve references to original vendor resources.
         for mesh in root.iter("mesh"):
             name = mesh.get("filename", "")
-            if name and "://" not in name:
+            if resolve_meshes and name and "://" not in name:
                 if self.path is None:
                     raise ValueError("a source file path is required to resolve relative meshes")
                 mesh.set("filename", (self.path.parent / name).resolve().as_uri())
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        ET.ElementTree(root).write(destination, encoding="utf-8", xml_declaration=True)
-        return hashlib.sha256(destination.read_bytes()).hexdigest()
+        return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
 def identify_kinematics(
@@ -301,6 +307,8 @@ def identify_kinematics(
         geometry=geometry,
         parameters=selected,
         corrections=fitted.x[12:].tolist(),
+        baseline_camera_to_tip=(transform(baseline.x[:6]) @ initial_x).tolist(),
+        baseline_board_to_base=(transform(baseline.x[6:12]) @ initial_y).tolist(),
         camera_to_tip=(transform(fitted.x[:6]) @ initial_x).tolist(),
         board_to_base=(transform(fitted.x[6:12]) @ initial_y).tolist(),
         baseline=before,
@@ -313,4 +321,79 @@ def identify_kinematics(
         validation_improved=accepted,
         physical_accuracy_verified=False,
         gauge="first/last zero offsets held nominal; camera/base transforms jointly fitted",
+    )
+
+
+def evaluate_kinematics(chain, identification, joints, board_to_camera, *, view_ids, source_hashes):
+    """Evaluate frozen baseline/corrected models on new images, with no fitting.
+
+    Image identities must be disjoint from the complete identification dataset,
+    including its held-out views. Camera intrinsics and installation provenance
+    remain the caller's responsibility and must also stay frozen.
+    """
+    if (
+        identification["nominal_urdf_sha256"] != chain.sha256
+        or identification["joint_names"] != chain.names
+        or identification["base_link"] != chain.base_link
+        or identification["tip_link"] != chain.tip_link
+    ):
+        raise ValueError("frozen identification model or joint identity mismatch")
+    q, optical = np.asarray(joints, dtype=float), rigid(board_to_camera)
+    count = len(q)
+    if q.ndim != 2 or count < 6 or optical.shape != (count, 4, 4):
+        raise ValueError("at least six matching independent observations required")
+    provenance = identification.get("provenance", {})
+    for key, values in (("view_ids", view_ids), ("source_hashes", source_hashes)):
+        if (
+            not provenance.get(key)
+            or len(values) != count
+            or len(set(values)) != count
+            or set(values) & set(provenance[key])
+        ):
+            raise ValueError(
+                "new validation images must be unique and disjoint from identification"
+            )
+
+    def metrics(forward, camera, board):
+        errors = np.linalg.inv(rigid(board)) @ forward @ rigid(camera) @ optical
+        distance = np.linalg.norm(errors[:, :3, 3], axis=1)
+        angle = Rotation.from_matrix(errors[:, :3, :3]).magnitude()
+        return dict(
+            position_rms_m=float(np.sqrt(np.mean(distance**2))),
+            angle_rms_rad=float(np.sqrt(np.mean(angle**2))),
+            score_m=float(np.sqrt(np.mean(distance**2 + (0.1 * angle) ** 2))),
+            position_errors_m=distance.tolist(),
+            angle_errors_rad=angle.tolist(),
+        )
+
+    before = metrics(
+        chain.forward(q),
+        identification["baseline_camera_to_tip"],
+        identification["baseline_board_to_base"],
+    )
+    after = metrics(
+        chain.forward(
+            q,
+            parameters=identification["parameters"],
+            corrections=identification["corrections"],
+        ),
+        identification["camera_to_tip"],
+        identification["board_to_base"],
+    )
+    return dict(
+        baseline=before,
+        corrected=after,
+        identification_sha256=hashlib.sha256(
+            json.dumps(identification, sort_keys=True, allow_nan=False).encode()
+        ).hexdigest(),
+        view_ids=list(view_ids),
+        source_hashes=list(source_hashes),
+        refitted=False,
+        accepted=bool(
+            identification["validation_improved"]
+            and after["score_m"] < before["score_m"] * 0.9
+            and after["position_rms_m"] <= before["position_rms_m"] * 1.05
+            and after["angle_rms_rad"] <= before["angle_rms_rad"] * 1.05
+        ),
+        physical_accuracy_verified=False,
     )

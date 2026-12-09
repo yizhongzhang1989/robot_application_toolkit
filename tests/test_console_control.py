@@ -87,7 +87,7 @@ def test_observation_hold_freezes_measured_joints_and_retains_lease():
 
     def movej(target, duration):
         calls.append((list(target), duration))
-        return {"id": "hold", "status": "running", "direct_target": True}
+        return {"id": "hold", "status": "running", "direct_target": False}
 
     client.movej = movej
     control = ConsoleControl(client, "sim")
@@ -95,12 +95,12 @@ def test_observation_hold_freezes_measured_joints_and_retains_lease():
         key = control.acquire(interlock_confirmed=True)
         control.execute(key, "enable")
         held = control.execute(key, "hold_observation")
-        assert calls == [([0.123], 0.0)]
+        assert calls == [([0.123], 0.3)]
         assert held["measured_target"]["positions"] == [0.123]
         assert client.value["control_lease"]["owner"] == control.owner
         for velocity in ([0.03], [float("nan")], []):
             client.value["velocities"] = velocity
-            with pytest.raises(RuntimeError, match="settle"):
+            with pytest.raises(RuntimeError, match="settle|velocity"):
                 control.execute(key, "hold_observation")
         assert len(calls) == 1
     finally:

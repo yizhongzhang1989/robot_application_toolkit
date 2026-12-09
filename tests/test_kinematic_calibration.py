@@ -1,14 +1,17 @@
 """Independent optical poses expose joint-zero errors, without invoking hardware."""
 
+import json
 import xml.etree.ElementTree as ET
 
 import numpy as np
 import pytest
 from robot_application_toolkit.kinematic_calibration import (
     UrdfChain,
+    evaluate_kinematics,
     identify_kinematics,
     transform,
 )
+from robot_application_toolkit.model_calibration import load_instance_calibration
 
 
 @pytest.fixture
@@ -68,6 +71,46 @@ def test_identification_improves_heldout_pose_and_export_preserves_fk(chain, tmp
     assert chain.sha256 != corrected.sha256
     with pytest.raises(ValueError, match="already exists"):
         chain.export(path, [], [])
+    result["provenance"] = dict(view_ids=["training-view"], source_hashes=["training-hash"])
+    new_joints = rng.uniform(-0.9, 0.9, (8, 6))
+    new_optical = (
+        np.linalg.inv(chain.forward(new_joints, parameters=parameters, corrections=errors) @ camera)
+        @ board
+    )
+    identity = dict(
+        view_ids=[f"new-view-{i}" for i in range(8)],
+        source_hashes=[f"new-hash-{i}" for i in range(8)],
+    )
+    checked = evaluate_kinematics(chain, result, new_joints, new_optical, **identity)
+    assert checked["accepted"] and checked["refitted"] is False
+    assert checked["corrected"]["score_m"] < checked["baseline"]["score_m"] * 0.1
+    bundle = dict(
+        schema_version=1,
+        robot_instance_id="test_arm",
+        identification=result,
+        independent_validation=checked,
+    )
+    bundle_file = tmp_path / "instance.json"
+    bundle_file.write_text(json.dumps(bundle))
+    descriptor, raw = load_instance_calibration(chain.path, bundle_file, instance_id="test_arm")
+    installed = UrdfChain(raw, base_link=chain.base_link, tip_link=chain.tip_link)
+    assert descriptor["model_sha256"] == installed.sha256
+    np.testing.assert_allclose(installed.forward(joints), corrected.forward(joints), atol=1e-12)
+    with pytest.raises(ValueError, match="instance identity"):
+        load_instance_calibration(chain.path, bundle_file, instance_id="another_arm")
+    bundle["identification"]["corrections"][0] += 0.01
+    bundle_file.write_text(json.dumps(bundle))
+    with pytest.raises(ValueError, match="frozen independent"):
+        load_instance_calibration(chain.path, bundle_file, instance_id="test_arm")
+    bundle["identification"]["corrections"][0] -= 0.01
+    displaced = new_optical.copy()
+    displaced[:, 0, 3] += 0.05
+    rejected = evaluate_kinematics(chain, result, new_joints, displaced, **identity)
+    assert rejected["corrected"]["position_rms_m"] > 0.03
+    assert not rejected["accepted"]  # Frozen board/camera poses cannot absorb a new error.
+    identity["source_hashes"][0] = "training-hash"
+    with pytest.raises(ValueError, match="disjoint"):
+        evaluate_kinematics(chain, result, new_joints, new_optical, **identity)
 
 
 def test_validation_views_do_not_affect_fitted_parameters(chain):

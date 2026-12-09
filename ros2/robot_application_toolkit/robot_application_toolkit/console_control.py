@@ -13,6 +13,10 @@ import time
 import uuid
 
 
+class ObservationNotSettled(RuntimeError):
+    """The observation hold was not submitted because measured motion continues."""
+
+
 def fresh_state(client, mode, *, require_healthy=True):
     state = client.state()
     backend = "sim" if state.get("backend") == "simulation" else state.get("backend")
@@ -202,15 +206,17 @@ class ConsoleControl:
                     not isinstance(velocity, list)
                     or len(velocity) != len(state["joint_names"])
                     or any(type(v) not in (int, float) or not math.isfinite(v) for v in velocity)
-                    or max(abs(v) for v in velocity) > 0.02
                 ):
-                    raise RuntimeError(
+                    raise RuntimeError("valid measured velocity required before observation hold")
+                if max(abs(v) for v in velocity) > 0.02:
+                    raise ObservationNotSettled(
                         "wait for the sampling motion to settle before observation hold"
                     )
-                # The standard direct-target movej switches to the position controller.
-                # Freeze this measured position rather than continuing to pull toward
-                # the original taught goal after its observation tolerance was reached.
-                motion = self.client.movej(state["positions"], duration=0.0)
+                # Retarget the same trajectory controller to the measured position.
+                # Switching controllers here blocks feedback during the synchronous
+                # manager transaction; no switch is needed for a stationary target.
+                # Completion and the subsequent stationary image window are distinct.
+                motion = self.client.movej(state["positions"], duration=0.3)
                 return {
                     **motion,
                     "measured_target": {
