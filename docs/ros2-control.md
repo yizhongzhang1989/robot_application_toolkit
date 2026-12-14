@@ -1,5 +1,7 @@
 # 跨机械臂 ros2_control 接入
 
+新设备的测量链、负载辨识、影子阻抗调度和独立复测见[轨迹精度调试指南](tracking-commissioning.md)。
+
 Piper 与 Nero 的新 `control.launch.py` 使用相同的上游控制器：
 `joint_state_broadcaster`、`joint_trajectory_controller`、
 `forward_position_controller`。业务调用方选择机器人 namespace；关节名称、数量、
