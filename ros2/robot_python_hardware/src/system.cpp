@@ -53,6 +53,7 @@ class System final : public hardware_interface::SystemInterface {
   bool configured_{false}, active_{false}, connected_{false}, enabled_{false}, ready_{false};
   bool armed_{false}, claimed_{false}, stopping_{false}, switch_pending_{false};
   bool maintenance_{false}, idle_{false};
+  bool stop_recovery_supported_{false}, recovery_pending_{false};
   bool watchdog_{false}; uint64_t generation_{0};
   double heartbeat_{0.}, last_read_{0.}, rate_{0.}, cap_{0.};
   double write_period_{.005}, last_write_{0.}, command_rate_{0.};
@@ -94,7 +95,11 @@ class System final : public hardware_interface::SystemInterface {
         std::lock_guard<std::recursive_mutex> lock(mutex_);
         rcl_interfaces::msg::SetParametersResult result;
         try {
-          if (!connected_ || !fault_.empty() || now() - last_read_ >= .2)
+          const bool recovering = !fault_.empty();
+          if (recovering) recovery_pending_ = false;
+          if (!connected_ || now() - last_read_ >= .2 ||
+              (recovering && (!stop_recovery_supported_ || armed_ || claimed_ ||
+                              stopping_ || switch_pending_ || !active_ || parameters.empty())))
             throw std::runtime_error("Healthy fresh feedback required before tuning");
           py::gil_scoped_acquire gil;
           const auto schema = backend_.attr("parameter_schema")().cast<py::dict>();
@@ -111,7 +116,16 @@ class System final : public hardware_interface::SystemInterface {
           }
           // Adapter must validate the complete batch before changing a profile;
           // this callback may not send commands, enable, or switch modes.
-          backend_.attr("configure_parameters")(changes);
+          if (recovering) {
+            // Opt-in only. The adapter must accept a recovery proof and
+            // reject every other batch. Never clear a fault from a parameter.
+            auto accepted = backend_.attr("configure_stop_recovery")(changes);
+            if (!accepted.is_none() && accepted.ptr() != Py_True)
+              throw std::runtime_error("Stop recovery authorization rejected");
+            recovery_pending_ = true;
+          } else {
+            backend_.attr("configure_parameters")(changes);
+          }
           result.successful = true;
         } catch (const std::exception & e) { result.successful = false; result.reason = e.what(); }
         return result;
@@ -129,6 +143,7 @@ class System final : public hardware_interface::SystemInterface {
     return count;
   }
   void inhibit(const std::string & error = "") {
+    recovery_pending_ = false;
     armed_ = false; stopping_ = true;
     if (!error.empty()) fault_ = error;
     held_ = position_;
@@ -165,8 +180,31 @@ class System final : public hardware_interface::SystemInterface {
     std::copy(effort.begin(), effort.end(), effort_.begin());
     snapshot_ = std::move(incoming);
     connected_ = connected; enabled_ = enabled; ready_ = ready;
+    if (!connected_ || ready_) recovery_pending_ = false;
     if (armed_ && (!connected_ || !enabled_ || !ready_ || !errors.empty()))
       inhibit("Hardware command authority lost; explicit recovery required");
+  }
+  void explicit_stop() {
+    // inhibit() can also run during a controller switch, watchdog fault or
+    // shutdown. Only a service request may consume a proof and lift the latch.
+    const bool recovering = stop_recovery_supported_ && !fault_.empty();
+    const bool authorized = recovering && recovery_pending_ && connected_ && active_ &&
+      now() - last_read_ < .2 && !armed_ && !claimed_ && !stopping_ && !switch_pending_;
+    inhibit();
+    if (!recovering) return;
+    if (!authorized)
+      throw std::runtime_error("Fault latched; explicit stop recovery authorization required");
+    py::gil_scoped_acquire gil;
+    sample();
+    const auto data = snapshot_.cast<py::dict>();
+    if (!connected_ || armed_ || claimed_ || switch_pending_ || ready_ ||
+        py::len(data["errors"]) ||
+        (data.contains("stop_unconfirmed") && data["stop_unconfirmed"].ptr() != Py_False) ||
+        (data.contains("recovery_required") && data["recovery_required"].ptr() != Py_False) ||
+        backend_.attr("consume_stop_recovery")().ptr() != Py_True)
+      throw std::runtime_error("Stop recovery not confirmed by fresh inactive feedback");
+    fault_.clear();
+    command_ = held_ = position_;
   }
   void publish() {
     if (!snapshot_) return;
@@ -186,6 +224,7 @@ class System final : public hardware_interface::SystemInterface {
     py::dict manager;
     manager["claimed"] = claimed_; manager["armed"] = armed_;
     manager["stopping"] = stopping_ || switch_pending_; manager["application_watchdog"] = watchdog_;
+    if (stop_recovery_supported_) manager["verified_stop_recovery"] = true;
     data["ros2_control"] = manager;
     std_msgs::msg::String msg;
     msg.data = py::module_::import("json").attr("dumps")(data, py::arg("allow_nan") = false).cast<std::string>();
@@ -256,7 +295,7 @@ public:
   }
   CallbackReturn on_configure(const rclcpp_lifecycle::State &) override {
     try {
-      armed_ = claimed_ = stopping_ = switch_pending_ = watchdog_ = false;
+      armed_ = claimed_ = stopping_ = switch_pending_ = watchdog_ = recovery_pending_ = false;
       last_write_ = command_rate_ = 0.;
       fault_.clear(); ++generation_;
       std::string identity = namespace_;
@@ -276,6 +315,10 @@ public:
           json.attr("loads")(param("backend_config", "{}")));
         maintenance_ = py::hasattr(backend_, "maintenance");
         idle_ = py::hasattr(backend_, "idle");
+        stop_recovery_supported_ =
+          py::getattr(backend_, "stop_recovery_supported", py::none()).ptr() == Py_True &&
+          py::hasattr(backend_, "configure_stop_recovery") &&
+          py::hasattr(backend_, "consume_stop_recovery");
       }
       const double deadline = now() + 2.;
       do { sample(); if (connected_) break; std::this_thread::sleep_for(std::chrono::milliseconds(5)); } while (now() < deadline);
@@ -289,6 +332,8 @@ public:
         std::lock_guard<std::recursive_mutex> lock(mutex_);
         try {
           if (claimed_ || switch_pending_) throw std::runtime_error("Deactivate motion controllers first");
+          if (stop_recovery_supported_ && !fault_.empty())
+            throw std::runtime_error("Explicit stop recovery required before changing enable state");
           py::gil_scoped_acquire gil;
           backend_.attr("enable")(req->data); sample();
           if (req->data && (!connected_ || !enabled_ || !ready_)) throw std::runtime_error("Enable not confirmed");
@@ -301,7 +346,7 @@ public:
       });
       stop_service_ = node_->create_service<Trigger>("hardware/stop", [this](const std::shared_ptr<Trigger::Request>, std::shared_ptr<Trigger::Response> res) {
         std::lock_guard<std::recursive_mutex> lock(mutex_);
-        try { inhibit(); res->success = true; }
+        try { explicit_stop(); res->success = true; }
         catch (const std::exception & e) { res->success = false; res->message = e.what(); }
       });
       watchdog_service_ = node_->create_service<Bool>("hardware/application_watchdog", [this](const std::shared_ptr<Bool::Request> req, std::shared_ptr<Bool::Response> res) {
@@ -318,7 +363,7 @@ public:
       timer_ = node_->create_wall_timer(std::chrono::milliseconds(50), [this] {
         std::lock_guard<std::recursive_mutex> lock(mutex_);
         try { publish(); stop_controllers(); }
-        catch (const std::exception & e) { armed_ = false; stopping_ = true; fault_ = e.what(); }
+        catch (const std::exception & e) { recovery_pending_ = false; armed_ = false; stopping_ = true; fault_ = e.what(); }
       });
       executor_ = std::make_unique<rclcpp::executors::SingleThreadedExecutor>(); executor_->add_node(node_);
       configured_ = true; thread_ = std::thread([this] { executor_->spin(); });
@@ -365,7 +410,7 @@ public:
       // The adapter decides whether fresh, owned feedback permits a hold. Never
       // construct a command from a rejected/partially decoded feedback sample.
       if (armed_) { try { inhibit(); } catch (...) {} }
-      armed_ = connected_ = ready_ = false; stopping_ = true; fault_ = e.what();
+      recovery_pending_ = armed_ = connected_ = ready_ = false; stopping_ = true; fault_ = e.what();
     }
     return return_type::OK;
   }
