@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>固定针尖 TCP 标定</title><link rel="stylesheet" href="/tcp-assets/tcp.css">
+<script type="importmap">{"imports":{"three":"/calibration-assets/vendor/three.module.js","three/addons/":"/calibration-assets/vendor/addons/","three/examples/jsm/":"/calibration-assets/vendor/addons/"}}</script></head>
+<body><header><div><h1>固定针尖 TCP 标定</h1><p>将实际工作点从不同方向对准同一固定针尖，求出工具位置。</p></div><span id="mode" class="badge">连接中</span></header>
+<main><div id="error" role="alert" hidden></div>
+<section class="intro"><strong>本方法标定 XYZ，工具方向保留原设置。</strong> <span id="sampling-mode">多轴可在拖动时记录，SCARA 须停稳后记录。</span> 本页只读取反馈。针尖、工具或安装发生变化时新建会话。请对准实际工作点，临时标定针的结果不能直接代替其它工具。</section>
+<div class="layout"><div>
+<section><h2>1 · 选择机器人和安装批次</h2>
+<div class="row"><label>机器人<select id="robot"></select></label><button id="connect">连接机器人</button></div>
+<p id="feedback" class="muted">尚未连接</p>
+<div class="row"><label>会话名称<input id="name" placeholder="例如：吸盘自由状态"></label><label>工具身份<input id="tool" value="working_tool" maxlength="80"></label></div>
+<div class="row"><label>固定针尖安装批次<input id="setup" value="needle_setup_1" maxlength="80"></label></div>
+<div class="row"><label>标定方法<select id="method" disabled><option value="spatial">多轴对针</option><option value="scara">SCARA · Dobot M1 Pro</option></select></label></div>
+<div id="scara-height" hidden><label>针尖在基座坐标系下的实测 Z（mm）<input type="number" step="any" min="-2000" max="2000" id="pin-z" placeholder="低于原点填负值"></label><label>高度来源<input id="height-source" maxlength="256" placeholder="测量工具、基准与记录编号"></label><p>旋转只能解出 XY。工具 Z = 实测针尖 Z − 拟合姿态的平均法兰 Z。请勿直接填写棋盘格高度或 J3 行程。</p></div>
+<label class="check"><input id="setup-confirm" type="checkbox">已确认实际工作点、工具和针尖安装批次；打开旧会话时安装保持一致。</label>
+<div class="row"><button id="create">创建会话</button><select id="sessions" aria-label="历史会话"></select><button id="open">打开</button></div>
+</section>
+<section><h2>2 · 对准并记录</h2>
+<p id="spatial-guide">改变工具朝向后重新对准针尖。六轴应包含不同方向的倾斜，推荐 12–20 个拟合姿态。只绕单轴旋转不能确定完整 XYZ。</p>
+<div id="scara-guide" hidden>
+<p>通过机器人原控制台改变腕角，每次将同一实际工作点重新对准固定针尖，退出拖动并停稳。吸盘压缩状态须保持一致。</p>
+<p>总腕角 R = J1 + J2 + J4。至少 3 个分散腕角拟合，建议 4–6 个；求解后另取至少 3 个新腕角独立验证。任意两次至少相差 2°。</p>
+<p id="scara-feedback" role="status"></p></div>
+<p id="session" class="muted">请选择会话</p>
+<label>本次备注<input id="note" maxlength="500" placeholder="接近方向、工具状态或观察说明"></label>
+<label class="check"><input id="aligned" type="checkbox">同一个实际工作点已对准同一固定针尖，工具安装未改变，针尖未移动或变形。</label>
+<div class="row"><button id="capture-fit" class="primary">记录拟合姿态</button><button id="capture-validation">记录新验证姿态</button></div>
+<p id="capture-help" class="muted">点击时保存最新收到的实测位姿和反馈时间，不等待停稳。请在工作点对准针尖时记录；验证姿态应在求解后重新对准，且不同于已有记录。</p>
+</section>
+<section><h2>观察相机（可选）</h2><div class="row"><select id="camera" aria-label="观察相机"></select><button id="camera-connect">切换预览</button></div>
+<p id="camera-status" class="muted">不选择相机也可以标定。单一视角重合不证明三维对准。</p><img id="preview" alt="对针观察图像" hidden></section>
+</div><div>
+<section class="scene-panel"><div class="row scene-heading"><h2>机械臂与 TCP · 3D</h2><button id="reset-view">全景</button><button id="focus-tcp">聚焦 TCP</button></div>
+<div id="tcp-scene"><canvas id="tcp-canvas" aria-label="机械臂与 TCP 三维视图"></canvas><span class="scene-help">拖动旋转 · 滚轮缩放 · 右键平移</span></div>
+<p id="scene-status" class="muted" role="status">连接机器人后显示实测姿态</p>
+<div class="scene-legend"><span class="current">● 当前配置 TCP</span><span class="candidate">● 候选 TCP</span><span class="reference">● 固定针尖（求解估计）</span><span class="samples">● 拟合姿态</span><span class="validation">● 验证姿态</span></div>
+<p class="muted">机器人基座坐标系 · XYZ 轴为红 / 绿 / 蓝。求解前显示已记录的法兰位置，求解后显示候选 TCP 采样点。候选方向未标定。</p></section>
+<section><h2>3 · 求解与独立验证</h2><div class="row"><button id="solve" class="primary">求解 TCP 位置</button><button id="validate">检查独立验证</button><button id="export">导出记录与候选</button></div>
+<div id="result"><p class="muted">至少四个有效拟合姿态，且需要充分的多轴旋转。</p></div>
+<p class="muted" id="scara-limits" hidden>同点验证只能检查对针一致性，不能验证外部针尖高度是否准确。修改拟合记录后须重新求解和验证。</p><p class="muted">是否接受当前误差由你判断。结果依赖机器人反馈和人工对准精度，低拟合残差不代表整机绝对精度；候选不自动写入控制器。</p></section>
+<section><h2>采样记录 <span id="count" class="badge">0</span></h2><div class="table-wrap"><table><thead><tr><th>编号 / 用途</th><th id="flange-heading">法兰位置 mm</th><th>误差 mm</th><th>备注 / 原图</th><th>操作</th></tr></thead><tbody id="samples"></tbody></table></div></section>
+</div></div></main><script src="/tcp-assets/tcp.js"></script></body></html>

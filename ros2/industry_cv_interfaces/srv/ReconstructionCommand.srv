@@ -1,0 +1,13 @@
+# Bind mutations to the server instance. Unknown submissions are queried, not retried.
+uint32 schema_version
+string request_id
+string server_instance
+string operation
+string payload_json
+float64 deadline_unix
+---
+string server_instance
+string request_id
+bool success
+string result_json
+string message

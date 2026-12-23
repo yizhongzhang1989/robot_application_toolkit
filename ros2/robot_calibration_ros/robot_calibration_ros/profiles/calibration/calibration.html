@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>相机标定控制台</title><link rel="stylesheet" href="/calibration-assets/web/calibration.css">
+<script type="importmap">{"imports":{"three":"/calibration-assets/vendor/three.module.js","three/addons/":"/calibration-assets/vendor/addons/","three/examples/jsm/":"/calibration-assets/vendor/addons/"}}</script>
+</head><body><main>
+<header>
+  <div class="brand">
+    <svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <path d="M3 11V5a2 2 0 0 1 2-2h6m10 0h6a2 2 0 0 1 2 2v6m0 10v6a2 2 0 0 1-2 2h-6m-10 0H5a2 2 0 0 1-2-2v-6"/>
+      <circle cx="16" cy="16" r="7"/><circle cx="16" cy="16" r="2" fill="currentColor"/>
+    </svg>
+    <h1>相机标定控制台</h1><span id="mode" class="badge">连接中</span>
+  </div>
+  <p id="notice" role="status"></p>
+  <div class="header-actions"><a id="tcp-link" hidden target="_blank" rel="noopener">TCP 标定 ↗</a><a id="session-link" href="#task-session">ROS 设备与会话</a><button id="stop" class="danger">停止 / 退出示教</button></div>
+</header>
+<div class="workspace">
+<aside id="control-body" aria-label="标定任务">
+<details class="task panel" id="task-session" open>
+<summary><b>1</b><span>设备与会话</span></summary>
+<div class="task-body">
+<div class="form-grid"><label>机械臂<select id="robot"></select></label><label>相机<select id="camera"></select></label><label class="full-row">标定方式<select id="calibration-mode"><option value="eye_in_hand">眼在手上 · 相机随末端移动</option><option value="scara_eye_in_hand">SCARA · 眼在手上（固定内参）</option><option value="eye_to_hand">眼在手外 · 标定板随末端移动</option><option value="intrinsic">固定相机内参 · 手动移动棋盘格</option></select></label><label class="full-row">会话名称<input id="session-name" placeholder="例如：腕部相机 / 第一次采集"></label><label>标定板坐标身份<input id="board-frame" value="board_A"></label><label>安装批次<input id="setup-id" value="setup_1"></label></div>
+<div id="scara-input" hidden>
+  <label>固定内参来源<select id="intrinsics-source"><option value="">手动填写</option></select></label>
+  <p id="intrinsics-note" role="status"></p>
+  <label>标定板原点在机器人基座系下的 Z（mm）<input id="scara-z" type="number" step="any" placeholder="低于基座零面填负值"></label>
+  <p>board_z = 标定板原点高度 − 基座零面高度。以图案面上的板坐标原点为准，向上为正。</p>
+  <p id="legacy-scara-height" class="amber" hidden>旧会话仍按原光心高度求解。新会话请另填标定板 Z，不能沿用光心高度。</p>
+  <label>高度来源<input id="scara-datum" maxlength="256" placeholder="测量方法或估计依据"></label>
+  <label class="check"><input type="checkbox" id="scara-estimated" checked>高度为估计值</label>
+  <details id="scara-json"><summary>查看 / 编辑 SCARA 参数（JSON，长度单位 m）</summary>
+  <textarea id="scara-data" aria-label="SCARA 相机参数 JSON" rows="12" spellcheck="false">{
+  "image_size": [null, null],
+  "camera_matrix": [[null, 0, null], [0, null, null], [0, 0, 1]],
+  "distortion_coefficients": [0, 0, 0, 0, 0],
+  "board_z": null,
+  "datum_source": "",
+  "estimated": true
+}</textarea></details><p>请核对镜头与焦距。保持标定板不动，分散腕角并改变 XY。用原控制台定位，停稳后手动采图。</p></div>
+<div class="pattern-section">
+  <button type="button" id="choose-pattern" class="quiet" popovertarget="pattern-picker">选择标定板</button>
+  <details id="pattern-settings"><summary>标定板参数（单位：m）</summary>
+    <textarea id="pattern" rows="12" spellcheck="false" aria-label="标定板参数 JSON"></textarea>
+  </details>
+</div>
+<div id="session-pattern" class="muted" hidden>
+  <span id="session-pattern-name"></span>
+  <button type="button" class="quiet" id="download-pattern">下载本次标定板 JSON</button>
+  <span id="pattern-draft" class="amber" hidden>参数已修改，仅在新建会话时生效。</span>
+</div>
+<section id="pattern-picker" class="panel" popover="auto" aria-labelledby="picker-title">
+  <div class="section-title">
+    <h2 id="picker-title">选择标定板</h2>
+    <button type="button" class="quiet" popovertarget="pattern-picker" popovertargetaction="hide" aria-label="关闭选择器">×</button>
+  </div>
+  <label>标定板类型 · Calibration Pattern<select id="pattern-type-select" disabled></select></label>
+  <div class="pattern-fields">
+    <div id="pattern-config-container"></div>
+    <div class="pattern-preview">
+      <div id="pattern-preview-container"></div>
+      <div id="pattern-info-display" class="muted" role="status"></div>
+    </div>
+  </div>
+  <div class="actions">
+    <button type="button" class="quiet" popovertarget="pattern-picker" popovertargetaction="hide">取消</button>
+    <button type="button" id="apply-pattern" class="btn-apply-config" disabled>应用配置</button>
+  </div>
+</section>
+<div class="actions session-actions"><button id="create-session">创建采集会话</button><label class="inline-label">已有会话<select id="sessions"><option value="">选择会话</option></select></label><button id="select-session" class="quiet">打开会话</button></div><p id="selected-session" class="muted">尚未选择会话</p>
+</div>
+</details>
+<details class="task panel" id="task-teaching">
+<summary><b>2</b><span>示教与选点</span><span id="teaching-count" class="badge">尚无示教记录</span></summary>
+<div class="task-body">
+<h3>记录示教点或连续轨迹</h3>
+<p id="teaching-guide" class="muted">按机械臂支持的方法进入示教：物理拖动、控制器页面或下方示教工具均可。记录只读取实测位姿，不申请控制权。蓝线为实际示教路径，圆点为采样位置；绿色点用于独立验证。</p>
+<p id="manual-guide" class="muted" hidden>机器人只读。记录点位只保存位姿，不拍照。可跳过示教，直接进入第 3 步，每次停稳后采集图像和实测位姿。</p>
+<div class="actions"><button id="record-point">记录当前点位</button><button id="record-start">开始录制轨迹</button><button id="record-stop" class="quiet" disabled>结束录制</button><button id="record-clear" class="quiet">重新记录</button></div>
+<div class="actions"><label class="inline-label">轨迹采样数量<input id="sample-count" type="number" min="2" max="300" value="36"></label><button id="sample-teaching">按完整轨迹重新均匀选点</button></div><p class="muted">此操作会替换当前采样点，可能重新选中标定板不可见的位置。已有采样点可直接进入下一步。采样数量不作为标定求解门槛。</p>
+<p id="teaching-status" role="status" class="muted">先在第 1 步创建或打开手眼标定会话。</p>
+<p id="sampling-guide" class="muted">连续轨迹按累计位移与姿态变化均匀选点，停留不重复计数；离散点保留记录顺序。采样数量可自行选择，标定会使用全部已采图像并重新检测角点。结束拖动后进入第 3 步。</p>
+<button id="next-teaching" disabled>下一步：查看示教采集计划</button>
+<div class="teaching-table table-scroll"><table><thead><tr><th>采样点</th><th>用途</th><th>记录 TCP / m</th></tr></thead><tbody id="teaching-points"></tbody></table></div><hr>
+<div class="section-title"><h2>机器人示教</h2><a id="native-dashboard" target="_blank" rel="noopener" hidden>打开机器人控制器 ↗</a></div>
+<p id="capabilities" class="muted"></p><label class="check"><input type="checkbox" id="interlock">已核对所选机械臂、工具和工作区，确认路径无障碍</label>
+<div class="actions"><button id="acquire">申请示教控制权</button><button id="enable" class="quiet">使能机器人</button><button id="disable" class="quiet">失能机器人</button><button id="recover" class="quiet">现场核对后解除中断</button></div>
+<p id="control-status" class="muted">观察不获取控制权，打开页面不会使能机器人。</p>
+<div class="teaching-grid"><div><h3>小步关节示教</h3><div id="joints"></div><p class="muted">每次点击移动 0.02 rad，等待实测运动结束后可再次操作。</p></div><div><h3>拖动与外部示教</h3><div class="actions"><button id="freedrive-on" class="quiet">开启零力拖动</button><button id="freedrive-off" class="quiet">结束拖动并保持</button></div><p id="freedrive-note" class="muted"></p><p class="muted">使用机器人自己的示教控制台前，先退出本页控制权；回到静止状态后再采图。</p><div id="spacemouse-controls"><h3>SpaceMouse 遥控</h3><label>ROS Joy 输入<input id="joy-topic" value="/spacenav/joy"></label><button id="spacemouse" class="quiet">进入 SpaceMouse 示教</button><p id="spacemouse-status" class="muted">先松开左键，再按住左键移动；输入失效即停止速度指令。</p></div></div></div>
+</div>
+</details>
+<details class="task panel" id="task-capture">
+<summary><b>3</b><span>采集与标定</span><span id="automatic-progress" class="badge">等待采样点</span></summary>
+<div class="task-body">
+<div id="automatic-section">
+<h3>按示教点自动采集并标定</h3>
+<p class="muted">先结束拖动。依次到达示教点并确认停稳后，原图与实测位姿保存到独立会话。</p>
+<p id="point-guide" class="muted" hidden>使用原生关节定位。保持机器人已上电且控制接口已释放。逐段接入驱动、定位、停止并释放，再停稳采图。运行期间请勿在其他入口操作。</p>
+<button id="plan-teaching">生成 / 更新示教采集计划</button>
+<button id="plan-remaining" class="quiet" hidden>仅预览剩余点位</button><pre id="teaching-plan">尚未生成计划</pre>
+<label class="check"><input type="checkbox" id="automatic-confirmed">已核对起点、工具、相机、板位及完整路径，确认人员、工装和线缆已避让，允许按本计划逐段取得控制权并使能执行</label>
+<label class="check"><input type="checkbox" id="solve-after" checked>采图完成后自动运行标定</label>
+<div class="actions"><button id="run-teaching" disabled>开始自动采集并标定</button><button id="cancel-automatic" class="quiet">停止自动任务</button><button id="recover-automatic" class="quiet" hidden>核对现场后解除中断</button></div>
+<p id="automatic-status" class="job" role="status" aria-live="polite">先在第 2 步录制并选取采样点。</p><hr>
+</div>
+<div id="manual-section" hidden>
+<div class="section-title"><h2>手动逐点采图</h2><a id="manual-dashboard" target="_blank" rel="noopener" hidden>打开机器人控制器 ↗</a></div>
+<p class="muted">本页只读，不能自动回放。用机器人控制器定位，停稳并确认标定板可见后，点击「采集当前位置」。每张原图配对拍摄时的实测 TCP。</p>
+<div id="manual-reference" hidden>
+<p class="muted">示教点仅供参考。「附近」表示 TCP 相距小于 2 mm、转角相差小于 0.01 rad。</p>
+<div class="teaching-table table-scroll"><table><thead><tr><th>点位</th><th>记录 XYZ / mm</th><th>R / °</th><th>附近</th></tr></thead><tbody id="manual-points"></tbody></table></div>
+</div>
+</div>
+<div class="section-title"><h2>单点采图与已有图像</h2><span id="counts" class="badge">0 个观测</span></div>
+<div class="actions"><label class="inline-label">采图用途<select id="split"><option value="fit">拟合</option><option value="validation">独立验证</option></select></label><button id="capture">采集当前位置</button><button id="solve">运行标定</button></div><p id="solve-readiness" role="status" class="muted">等待原图统计</p><p id="all-views-guide" class="muted">采集前结束拖动并保持静止。保存原分辨率图像、关节、TCP、坐标版本和角点；重复帧不计入有效观测。标定使用全部原图，包括标记为独立验证的图像；原用途仅保留为采集记录，本次报告不声称独立验证。</p>
+<p id="capture-status" class="muted"></p>
+<div id="job" class="job" role="status">无运行任务</div>
+<div class="table-scroll"><table><thead><tr><th>选取</th><th>记录</th><th>用途</th><th>实测 TCP / m</th><th>角点</th><th>图像</th></tr></thead><tbody id="samples"></tbody></table></div>
+<details><summary>重新拍摄已有图像的记录位姿</summary><p class="muted">此工具使用上表已保存图像的位姿。要执行刚录制的示教采样点，请使用上方“开始自动采集并标定”。重采需勾选已有图像，核对工作区，并在第 2 步取得控制权和使能。</p><div class="form-grid"><label>工作区下界 x, y, z / m<input id="workspace-min" placeholder="现场确认，例如 0.1, -0.2, 0.1"></label><label>工作区上界 x, y, z / m<input id="workspace-max" placeholder="现场确认，例如 0.5, 0.2, 0.6"></label></div><button id="preview-replay" class="quiet">生成并查看重采计划</button><pre id="replay-preview">尚未生成计划</pre><label class="check"><input type="checkbox" id="setup-confirmed">已核对起点、工具、板位、相机安装和整个路径，确认与记录一致</label><button id="replay" disabled>执行已核对的重采计划</button><p id="replay-status" role="status" class="muted">先生成此工具自己的重采计划；示教采集计划不能用于此按钮。</p></details>
+</div>
+</details>
+<details class="task panel" id="task-results">
+<summary><b>4</b><span>报告与坐标</span><span class="badge amber">新结果为待验收候选</span></summary>
+<div class="task-body">
+<div id="reports"><p class="muted">采集足够的独立观测后运行标定。此处将链接 camera_calibration_toolkit 的原生报告。</p></div><p class="muted">求解成功后，相机和标定板变换进入右侧 3D 场景。光学拟合误差不等于机器人或 TCP 的物理精度。</p>
+</div>
+</details>
+</aside>
+<div class="displays">
+  <section class="panel live-panel" aria-label="实时显示">
+    <div class="views">
+      <section class="scene-panel">
+        <div class="section-title"><h2><span class="axis-label">3D</span>机器人场景</h2><button id="reset-view" class="quiet">重置视角</button></div>
+        <div id="scene"><canvas id="scene-canvas"></canvas><div id="scene-note">等待机器人状态</div></div>
+        <p id="scene-status" class="muted">等待机器人模型</p>
+      </section>
+      <section class="camera-panel">
+        <div class="section-title"><h2><span class="axis-label">2D</span>实时画面</h2><span id="board-status" class="badge">等待相机</span></div>
+        <div id="preview"><img id="board-image" alt="相机实时预览" hidden><span id="preview-status" role="status">等待相机图像</span></div>
+        <div class="camera-detail"><span id="camera-status" class="muted"></span><a id="detection-image" href="/api/calibration/board.jpg" target="_blank" rel="noopener" hidden>查看角点标注 ↗</a></div>
+      </section>
+    </div>
+    <div class="scene-legend"><span>机器人 · 实测关节</span><span class="cyan">相机 · 标定变换</span><span class="amber">标定板 · 标定参考</span><span class="blue">标定板 · 实时观测</span></div>
+    <div id="robot-status" class="status-list"></div>
+  </section>
+  <section class="panel gallery" aria-labelledby="gallery-title">
+    <div class="section-title">
+      <h2 id="gallery-title">已拍摄图片 <span id="gallery-count" class="badge">0 张</span></h2>
+      <span id="gallery-meta" class="muted"></span>
+      <div id="photo-actions" hidden>
+        <button id="photo-back" class="quiet">全部图片</button>
+        <button id="photo-prev" class="quiet" aria-label="上一张">‹</button>
+        <button id="photo-next" class="quiet" aria-label="下一张">›</button>
+        <a id="photo-original" target="_blank" rel="noopener">原图 ↗</a>
+      </div>
+    </div>
+    <div id="gallery-empty">
+      <svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+        <rect x="5" y="10" width="38" height="29" rx="4"/><path d="m6 33 12-12 10 10 6-6 9 9"/><circle cx="32" cy="18" r="3"/>
+      </svg>
+      <strong>暂无拍摄图片</strong><span id="gallery-hint">创建或打开采集会话后，在这里查看照片</span>
+    </div>
+    <div id="photo-grid" hidden></div>
+    <figure id="photo-view" hidden><img id="photo-large" alt="已采集图像"><figcaption id="photo-caption"></figcaption></figure>
+  </section>
+</div>
+</div>
+</main><script type="module" src="/calibration-assets/web/calibration.js"></script></body></html>

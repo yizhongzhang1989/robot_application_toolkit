@@ -15,6 +15,38 @@ flowchart TB
     Controller --> Robot[机器人设备]
 ```
 
+## 机器人标定与视觉
+
+本仓库直接固定 `third_party/industry_cv` 和 `third_party/camera_calibration_toolkit`。
+前者提供图像、特征、投影和重建；后者提供标定板、内参、手眼求解和原生报告。
+两者都是独立仓库。控制客户端不导入标定应用或视觉依赖。
+
+- `robot_calibration`：离线相机、手眼、工作平面、接触几何、标定会话与验证。
+  [离线示例](examples/calibration/README.md) · [平面拟合命令](docs/guides/calibration.md)
+- `robot_calibration_ros`：示教、同步采图、对针、工作平面和机器人扫描。
+  [相机与手眼](docs/guides/ros-calibration.md) · [SCARA](docs/guides/scara.md) ·
+  [平面节点](docs/guides/plane-calibration.md) · [重建](docs/guides/reconstruction-service.md)
+- `industry_cv_interfaces` 由本仓库维护，保留已有 ROS 服务类型，避免改变 DDS 协议。
+  相机驱动和 `RosImageSource` 仍由 `industry_cv_ros` 提供。
+
+在仓库根目录初始化并选择安装范围（ROS 2 Humble 需使用兼容系统 Python 的环境）：
+
+```bash
+git submodule update --init --recursive
+# 离线求解不需要 ROS 和控制器
+python -m pip install ./third_party/industry_cv ./ros2/robot_calibration
+# 运行 ROS 标定和示教时再安装下面的应用依赖
+python -m pip install ./ros2/robot_runtime_common ./ros2/robot_status_redis ./ros2/robot_application_toolkit ./third_party/industry_cv/ros2/industry_cv_ros ./ros2/robot_calibration_ros
+bash scripts/build.sh --calibration
+source install/setup.bash
+ros2 launch robot_calibration_ros calibration.launch.py toolkit_root:="$PWD/third_party/camera_calibration_toolkit" python:="$(command -v python)"
+```
+
+标定板参数可用 `pattern_file` 指定。工作空间中的旧会话仍可通过原 `data_dir` 读取。
+独立 TCP 采样入口为 `ros2 launch robot_calibration_ros tcp_calibration.launch.py`。
+启动不申请控制权；采样、求解、验证和参数生效各自独立。仅构建通用控制能力时
+使用不带参数的 `bash scripts/build.sh`。
+
 ## 已实现
 
 - 显式进程启动工具 `process_gc.freeze_startup_heap()`：在控制循环和命令入口启动前
@@ -119,7 +151,9 @@ python -m pip install -r requirements-dev.txt
 python -m ruff check .
 python -m ruff format --check .
 # 核心测试；source ROS 后还会运行真实 DDS 传输测试
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --ignore=tests/calibration
+# 已安装标定应用时，另测标定核心和节点
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest tests/calibration ros2/robot_calibration_ros/tests -q
 
 # 可选：使用两款本地控制器的仿真依赖，始终只创建 SimulationBackend
 export RAT_CONTROLLER_ROOT=/path/to/controller/checkouts

@@ -1,0 +1,14 @@
+# Read state with operation=state and empty server_instance. Bind mutations to its instance.
+# Long jobs return an identity; observe status, never retry an unknown motion result.
+uint32 schema_version
+string request_id
+string server_instance
+string operation
+string payload_json
+float64 deadline_unix
+---
+string server_instance
+string request_id
+bool success
+string result_json
+string message

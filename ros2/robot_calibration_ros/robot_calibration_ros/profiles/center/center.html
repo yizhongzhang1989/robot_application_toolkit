@@ -1,0 +1,154 @@
+<template id="center-layout">
+  <details class="panel task" id="devices" open>
+    <summary><b>◎</b><span>设备与安装</span><span class="badge" id="device-count">发现中</span></summary>
+    <div class="task-body">
+      <div class="form-grid" id="equipment"></div>
+      <p class="muted" id="tool-status">等待实测工具配置</p>
+    </div>
+  </details>
+  <div class="rail-heading"><span>标定任务</span><button type="button" id="collapse" class="quiet">收起全部</button></div>
+  <details class="panel task module" id="optics" open>
+    <summary><b>01</b><span>相机内参 / 手眼</span><span class="badge" id="optics-count">0 张</span></summary>
+    <div class="module-body" id="optics-controls"></div>
+  </details>
+  <details class="panel task module" id="locate">
+    <summary><b>02</b><span>固定相机单图定位</span><span id="locate-count" class="badge">一张原图</span></summary>
+    <div class="task-body">
+      <p id="locate-source" class="muted">请在上方选择固定相机和安装批次。</p>
+      <label>已保存的定位<select id="locate-history"><option value="">暂无定位记录</option></select></label>
+      <p id="locate-view" class="muted" role="status"></p>
+      <label>相机内参<select id="locate-lens"></select></label>
+      <label>标定板来源<select id="locate-board"></select></label>
+      <div id="locate-custom" class="pattern-section">
+        <button id="choose-locate-pattern" class="quiet" type="button" popovertarget="pattern-picker">选择标定板</button>
+        <details><summary>标定板参数（单位：m）</summary>
+          <textarea id="locate-pattern" aria-label="单图定位标定板 JSON" rows="9" spellcheck="false"></textarea>
+        </details>
+      </div>
+      <label class="check" id="locate-base" hidden><input type="checkbox" id="locate-confirm">已确认是同一块板，且板和机器人基座自所选手眼标定以来未移动，计算相机在基座系的位姿</label>
+      <p id="locate-note" class="muted"></p>
+      <div class="actions"><button id="locate-capture" disabled>拍一张并定位</button><button id="locate-reload" class="quiet">刷新来源</button></div>
+      <p class="muted">只读取相机，不移动机器人。每次保存一条候选记录，不覆盖手眼会话。</p>
+    </div>
+  </details>
+  <details class="panel task module" id="tip">
+    <summary><b>03</b><span>TCP 对针</span><span id="tip-count" class="badge">未连接</span></summary>
+    <div class="task-body">
+      <div class="actions"><button id="tip-connect">连接所选机器人</button><span class="muted" id="tip-device"></span></div>
+      <p id="tip-pose" class="muted"></p>
+      <div class="form-grid"><label>工具身份<input id="tip-tool" maxlength="80" placeholder="如 suction_tip"></label><label>会话名称<input id="tip-name" placeholder="可选"></label></div>
+      <div id="tip-scara" hidden>
+        <label>针尖在机器人基座系下的 Z（mm）<input type="number" id="tip-z" min="-2000" max="2000" step="any" placeholder="低于原点填负值"></label>
+        <label>高度来源<input id="tip-source" maxlength="256" placeholder="测量基准、方法与编号"></label>
+        <p class="muted">SCARA 须停稳。改变总腕角，至少 3 个分散角度拟合，另取 3 个新角度验证。工具 Z 由针尖高度确定。</p>
+      </div>
+      <p class="muted" id="tip-spatial">多轴对针：至少 4 个不同姿态，包含绕不同轴的倾斜；建议 12–20 个。每次都将同一工作点对准固定针尖。</p>
+      <label class="check"><input type="checkbox" id="tip-confirm">已核对工作点、固定针尖和安装批次</label>
+      <button id="tip-create">新建对针会话</button>
+      <div class="actions"><select id="tip-history" aria-label="历史对针会话"></select><button id="tip-open" class="quiet">打开</button></div>
+      <p id="tip-session" class="muted"></p>
+      <div id="tip-work" hidden>
+        <label class="check"><input type="checkbox" id="tip-aligned">同一工作点已重新对准固定针尖，安装未变</label>
+        <label>本次备注<input id="tip-note" maxlength="500" placeholder="接近方向或工具状态"></label>
+        <div class="actions"><button id="tip-fit">记录拟合点</button><button id="tip-check" class="quiet">记录验证点</button></div>
+        <div class="actions"><button id="tip-solve">求解 TCP</button><button id="tip-validate" class="quiet">独立验证</button></div>
+        <p class="muted">紫色点随法兰移动，表示实时姿态下的候选 TCP。黄色为固定针尖，橙色和绿色为历史拟合点和验证点。只标定位置，方向沿用原设置。</p>
+        <details id="tip-save-panel" hidden><summary>保存为工位候选</summary>
+          <label>候选名称<input id="tip-key" placeholder="如 pickup_tip"></label>
+          <label class="check"><input type="checkbox" id="tip-accept">已核对误差，并接受沿用的工具方向</label>
+          <button id="tip-save" class="quiet">保存候选，不切换工具</button>
+        </details>
+      </div>
+    </div>
+  </details>
+  <details class="panel task module" id="surface">
+    <summary><b>04</b><span>工作平面</span><span id="plane-count" class="badge">固定相机</span></summary>
+    <div class="task-body">
+      <p class="muted">选用固定相机，保持工作面、工具和镜头不变。图像像素映射到基座 XY，不产生运动。</p>
+      <button id="plane-connect">连接所选相机与机器人</button>
+      <p id="plane-device" class="muted"></p>
+      <div class="form-grid">
+        <label>会话名称<input id="plane-name" placeholder="可选"></label>
+        <label>对点方式<select id="plane-type"><option value="fixed_points">标定板 / 固定点</option><option value="free">逐帧点选</option></select></label>
+        <label>TCP 高度（mm）<input type="number" id="plane-z" step="any" placeholder="默认用实测值"></label>
+        <label>XY 误差限（mm）<input id="plane-limit" type="number" min="0.01" max="20" step="any" value="1"></label>
+      </div>
+      <details><summary>镜头去畸变参数（可选）</summary><textarea id="plane-lens" rows="5" aria-label="平面标定镜头参数" placeholder="camera_matrix 和 distortion 的 JSON"></textarea></details>
+      <label class="check"><input type="checkbox" id="plane-fixed">已确认相机固定，镜头、安装和工作面不变</label>
+      <button id="plane-create">新建平面会话</button>
+      <div class="actions"><select id="plane-history" aria-label="历史平面会话"></select><button id="plane-open" class="quiet">打开</button></div>
+      <p class="muted" id="plane-session"></p>
+      <div id="plane-work" hidden>
+        <div class="actions"><button id="plane-freeze">冻结图像与位姿</button><button id="plane-clear" class="quiet">清除点选</button></div>
+        <div id="plane-reference" hidden>
+          <div class="pattern-section">
+            <button id="choose-plane-pattern" type="button" class="quiet" popovertarget="pattern-picker">选择标定板</button>
+            <details><summary>底图标定板参数（单位：m）</summary>
+              <textarea id="plane-pattern" rows="9" aria-label="工作平面标定板 JSON" spellcheck="false"></textarea>
+            </details>
+          </div>
+          <label>固定点来源<select id="anchor-type"><option value="marker_centers">编码标记中心</option><option value="board_corners">标定板角点</option><option value="manual">手动点选</option></select></label>
+          <div class="actions"><button id="plane-detect">识别固定点</button><button id="plane-save" class="quiet">确认固定并保存底图</button></div>
+          <p class="muted">在无遮挡底图识别或点选至少 5 个固定点；保存后选编号对准。高度留空时以首次实测对点为准。</p>
+        </div>
+        <label id="anchor-field" hidden>当前固定点<select id="plane-anchor"></select></label>
+        <label>记录用途<select id="plane-role"><option value="fit">拟合</option><option value="validation">独立验证</option></select></label>
+        <label class="check"><input id="plane-aligned" type="checkbox">已确认标记未移动，TCP 已对准所选点</label>
+        <div class="actions"><button id="plane-capture">保存对应点</button><button id="plane-solve" class="quiet">求解映射</button></div>
+        <div class="actions"><button id="plane-validate" class="quiet">验证映射</button><button id="plane-activate" class="quiet">启用已验证映射</button></div>
+      </div>
+    </div>
+  </details>
+  <details class="panel task module" id="height">
+    <summary><b>05</b><span>基座高度基准</span><span class="badge">SCARA · Z</span></summary>
+    <div class="task-body">
+      <p>以同一台面为基准，用高度尺测量与法兰零工具对应的端面。这里测量竖直偏移，不求底座 XY 或倾角。</p>
+      <button id="height-connect">连接所选 SCARA</button><p id="height-pose" class="muted"></p>
+      <label>实测法兰端面离台面高度（mm）<input id="flange-height" type="number" step="any"></label>
+      <label>测量来源<input id="height-source" maxlength="120" placeholder="测量工具及基准面"></label>
+      <label class="check"><input type="checkbox" id="height-confirm">确认机器人停稳，读数对应当前法兰基准端面</label>
+      <button id="height-save">记录并计算零面高度</button>
+      <p class="muted">零面高度 = 实测端面高度 − 机器人反馈的法兰 Z。请在多个位置复核，换机或重装后重新测量。</p>
+      <label>针尖或图案面离台面高度（mm）<input id="target-height" type="number" step="any"></label>
+      <p id="converted" class="job">请选择右侧的基准记录</p>
+      <div class="actions">
+        <button id="apply-board-height" disabled>填入 SCARA 标定板 Z</button>
+        <button class="quiet" id="apply-height" disabled>填入 TCP 针尖 Z</button>
+      </div>
+    </div>
+  </details>
+  <details class="panel task module" id="library">
+    <summary><b>06</b><span>会话与报告</span><span id="record-count" class="badge">全部任务</span></summary>
+    <div class="task-body">
+      <label>标定类别<select id="category"><option value="">全部类别</option><option value="camera">相机内参 / 手眼</option><option value="location">固定相机单图定位</option><option value="tcp">TCP 对针</option><option value="plane">工作平面</option><option value="height">基座高度基准</option></select></label>
+      <label>搜索记录<input id="search" type="search" placeholder="会话、设备、安装批次"></label>
+      <p class="muted">旧控制台记录仅供查阅。新中心的会话可从对应任务中继续。复用内参前须核实镜头、焦距与分辨率。</p>
+      <button class="quiet" id="reload-records">刷新记录</button>
+    </div>
+  </details>
+  <details class="panel task module" id="catalog">
+    <summary><b>07</b><span>标定参数库</span><span class="badge" id="catalog-badge">版本管理</span></summary>
+    <div class="task-body">
+      <p id="catalog-active" class="job">正在读取生效版本…</p>
+      <div class="section-title"><h2 id="catalog-title">按安装批次整理</h2><button id="catalog-refresh" class="quiet">刷新</button></div>
+      <p class="muted">每台相机选择一份结果。外参会带入求解时的内参，固定相机也会带入对应的手眼版本。</p>
+      <div id="catalog-choices"></div>
+      <div class="actions"><button id="catalog-preview" class="quiet" disabled>预览参数</button><button id="catalog-save" disabled>保存候选版本</button></div>
+      <hr>
+      <label>已保存版本<select id="catalog-version"></select></label>
+      <p class="muted">核对右侧参数后再启用。新版本替换整套生效参数，不会向机器人写入配置。</p>
+      <label>验收依据<input id="catalog-note" maxlength="256" placeholder="例如：复测记录编号与结果"></label>
+      <label class="check"><input type="checkbox" id="catalog-confirm">已验收所选版本并确认切换整套参数</label>
+      <button id="catalog-activate" disabled>设为生效版本</button>
+    </div>
+  </details>
+  <section class="panel data-panel" id="task-data" hidden>
+    <div class="section-title"><h2 id="data-title"></h2><span class="muted" id="data-caption"></span><a id="export-data" hidden download>导出 JSON ↓</a></div>
+    <div id="measurement" class="measurement" hidden></div>
+    <div id="plane-board" hidden>
+      <div class="plane-image"><canvas id="plane-canvas" width="960" height="540"></canvas></div>
+      <div class="plane-readings"><strong id="plane-image-title">等待冻结图像</strong><span id="plane-pixel"></span><label class="check"><input type="checkbox" id="plane-project">点选查询 XY</label><span id="plane-position"></span></div>
+    </div>
+    <div id="record-list" tabindex="0"></div>
+  </section>
+</template>

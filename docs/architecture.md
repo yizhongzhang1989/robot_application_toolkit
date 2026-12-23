@@ -49,3 +49,23 @@ ROS 客户端没有 HTTP 回退或自动重试，接口包与失效契约见 [�
 
 跨机械臂 ros2_control 传输、应用生命周期、Dashboard 与 Python SDK 硬件插件的职责、
 实测范围和未完成项见 [ros2_control 接入](ros2-control.md)。
+
+## 标定和机器人采集
+
+Git 版本由本仓库的两个并列 gitlink 固定，不使用视觉库嵌套检出。运行依赖保持单向：
+
+```text
+工位 -> robot_calibration_ros -> robot_application_toolkit（机器人控制客户端）
+                             -> industry_cv_ros（图像订阅）
+                             -> robot_calibration -> industry_cv（视觉几何）
+                                                  -> camera_calibration_toolkit（显式路径）
+```
+
+`robot_calibration` 持有相机、手眼、平面和接触求解、测量会话与独立验证。
+`robot_calibration.experiments` 封装受显式授权的采集、停机、恢复和复算，现场提供计划。
+`robot_calibration_ros` 持有通用标定中心、机器人示教、同步采样、TCP 验证、工作平面和扫描。
+工位注入设备绑定、历史目录、注册表、参数导出和验收策略。M1 适配仅在选中相应设备后
+加载可选控制器。设备执行、控制权仲裁和故障锁存仍由控制器负责。
+
+手眼算法始终使用测量值；`cam2end_matrix` 的目标是输入位姿对应的采图坐标系，
+不得默认解释成裸法兰。原图、会话、工具快照及验收版本属于部署方。

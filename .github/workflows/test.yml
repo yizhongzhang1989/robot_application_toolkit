@@ -12,8 +12,21 @@ jobs:
           python-version: '3.10'
       - run: python -m pip install -r requirements-dev.txt ./ros2/robot_application_toolkit
       - run: python -m ruff check . && python -m ruff format --check .
-      - run: PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q
+      - run: PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q --ignore=tests/calibration
       - run: python -m build ./ros2/robot_application_toolkit --outdir dist
+  calibration:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: |
+          python -m pip install -r requirements-dev.txt ./third_party/industry_cv ./third_party/industry_cv/ros2/industry_cv_ros ./ros2/robot_runtime_common ./ros2/robot_status_redis ./ros2/robot_application_toolkit ./ros2/robot_calibration ./ros2/robot_calibration_ros
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q tests/calibration ros2/robot_calibration_ros/tests
+          python scripts/check_calibration_installation.py
   ros:
     runs-on: ubuntu-22.04
     container: ros:humble-ros-base
@@ -31,6 +44,6 @@ jobs:
         shell: bash
         run: |
           source /opt/ros/humble/setup.bash
-          colcon build --symlink-install --base-paths ros2 third_party --packages-up-to robot_application_toolkit --cmake-args -DBUILD_TESTING=OFF
+          colcon build --symlink-install --base-paths ros2 third_party/3dconnexion_ros2 third_party/industry_cv/ros2 --packages-up-to robot_calibration_ros --cmake-args -DBUILD_TESTING=OFF
           source install/setup.bash
-          PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q --ignore=tests/calibration
