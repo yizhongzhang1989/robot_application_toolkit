@@ -39,6 +39,7 @@ setup(
         "console_scripts": [
             "spacemouse_teleop = robot_application_toolkit.teleop_node:main",
             "robot_check = robot_application_toolkit.check:main",
+            "modbus_rtu = robot_application_toolkit.modbus_node:main",
         ]
     },
 )

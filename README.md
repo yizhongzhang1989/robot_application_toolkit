@@ -15,6 +15,9 @@ flowchart TB
     Controller --> Robot[机器人设备]
 ```
 
+[独立 Modbus RTU 节点](docs/guides/modbus-rtu.md) 提供共享总线服务和按从站绑定的
+客户端。具体设备的寄存器映射和业务逻辑由工位维护。
+
 ## 机器人标定与视觉
 
 本仓库直接固定 `third_party/industry_cv` 和 `third_party/camera_calibration_toolkit`。
