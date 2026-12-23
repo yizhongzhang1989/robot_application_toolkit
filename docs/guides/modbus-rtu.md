@@ -18,6 +18,8 @@ ros2 service call /bench/modbus_rtu/request robot_application_interfaces/srv/Mod
 不扫描、不回退仿真。默认 `baudrate=9600`、8 位、`parity=none`（可选 even/odd）、
 `stopbits=1`、`timeout_s=0.25`。按最长返回帧和波特率设置超时。
 启动时用 flock 排除另一协作进程；串口拔插后核对设备再重启节点。参数启动后只读。
+稳定别名、无桌面登录时的权限和 brltty 冲突见
+[USB 串口持久授权](../../skills/usb-serial-access/SKILL.md)。
 
 `~/request` 同步串行执行，不排队重试。请求 mode 必须匹配服务端，从站号 1–247，
 地址从零开始。FC01/02 读 1–2000 位，FC03/04 读 1–125 字，values 为空；

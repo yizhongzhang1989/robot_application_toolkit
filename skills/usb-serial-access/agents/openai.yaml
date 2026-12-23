@@ -1,0 +1,4 @@
+interface:
+  display_name: "USB 串口持久授权"
+  short_description: "核对 Linux USB 串口身份、生成专用 udev 规则并处理 brltty 抢占"
+  default_prompt: "使用 $usb-serial-access 检查工位 USB 转串口设备，预览匹配的持久授权规则并说明验证方式。"
