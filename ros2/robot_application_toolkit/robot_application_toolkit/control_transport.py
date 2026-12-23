@@ -15,6 +15,7 @@ import time
 import uuid
 
 READS = {
+    "preview_cartesian_path",
     "info",
     "state",
     "frames",
@@ -31,8 +32,6 @@ OPERATIONS = READS | {
     "acquire_control",
     "renew_control",
     "release_control",
-    "configure_frames",
-    "configure_settings",
     "gripper",
     "freedrive",
     "movej",
@@ -56,7 +55,6 @@ OPERATIONS = READS | {
     "holding_effort_reduction",
     "holding_probe",
     "save_settings",
-    "restore_settings",
     "start_calibration",
     "apply_calibration",
 }
@@ -88,6 +86,9 @@ class ControlDispatcher:
         capacity=4096,
     ):
         self.controller, self.control_scope = controller, control_scope
+        # Only the controller can opt into shared commands. No request field
+        # changes this policy or relaxes instance, deadline or replay checks.
+        self.shared_commands = getattr(controller, "shared_commands", False) is True
         self.wall_clock, self.clock, self.capacity = wall_clock, clock, capacity
         self.instance = uuid.uuid4().hex
         self.started_wall, self.started_mono = self.wall_clock(), self.clock()
@@ -137,7 +138,7 @@ class ControlDispatcher:
                     "SERVER_CHANGED",
                     message="read info and explicitly create a new control session",
                 )
-            if operation not in TOKENLESS and not token:
+            if not self.shared_commands and operation not in TOKENLESS and not token:
                 return self._response(
                     request_id, False, "CONTROL_REQUIRED", message="explicit control lease required"
                 )

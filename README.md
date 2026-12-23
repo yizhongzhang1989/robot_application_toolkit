@@ -4,14 +4,14 @@
 Python 控制客户端、接口检查和新机器人接入指南。第一版面向 ROS 2 Humble / Ubuntu 22.04 / Python 3.10。
 
 本仓库由第二层工位控制系统使用：不承担厂级调度、工位业务编排或型号相关驱动。
-Nero、Piper、未来的 UR / Duco 控制器独立维护，负责第三层的运动执行和安全边界。
+Nero、Piper、Dobot 和未来的 UR / Duco 控制器独立维护，负责第三层的运动执行和安全边界。
 
 ```mermaid
 flowchart TB
     Factory[第一层：厂级调度] --> Station[第二层：工位控制系统]
     Toolkit[本仓库：通用客户端、遥操、检查工具] -.供其复用.-> Station
-    Station --> Controller[第三层：Nero / Piper / UR / Duco 控制器]
-    Mouse[SpaceMouse 工具] -->|ROS 2 servo_twist| Controller
+    Station --> Controller[第三层：Nero / Piper / Dobot / UR / Duco 控制器]
+    Mouse[SpaceMouse 工具] -->|仅限支持 servo_twist 的控制器| Controller
     Controller --> Robot[机器人设备]
 ```
 
@@ -27,13 +27,20 @@ flowchart TB
   `robot_application_interfaces/srv/Control`，支持实例隔离、截止时间和请求去重，
   无 HTTP 回退；接入契约见 [interface-v1](docs/interface-v1.md)。
 - `robot_check` 只读检查 API v1 快照；测试覆盖六轴和七轴真实控制器的仿真后端。
+- [命名 TCP 配置](docs/tcp-configuration.md)：URDF 保留机械结构，工作点使用独立配置；
+  默认法兰，支持停稳后切换及配置导出。
 - [3dconnexion_ros2](https://github.com/yizhongzhang1989/3dconnexion_ros2) 作为固定版本 submodule，保留原接口和源码。
 
 | 控制器 | 当前项目阶段 | 默认 ROS 命名空间 | 本版接入 |
 | --- | --- | --- | --- |
 | Nero | 开发中 | `/nero` | 复用 `--ros` 接口 |
 | Piper | 测试中 | `/robot` | 复用 `--ros` 接口 |
+| Dobot M1 Pro | 开发中 | `/dobot` | 四轴 SCARA，固件单点／直线／点动；不提供周期伺服 |
 | UR / Duco | 待接入 | 工位配置指定 | 按统一规范实现，尚未验证 |
+
+接入 SCARA 时，从[配置指南](docs/scara-commissioning.md)和[工作表](examples/scara/commissioning.yaml)开始。
+[M1 Pro 开发复盘](docs/dobot-m1-pro.md)说明了如何区分队列与伺服、验证混合轴单位、
+判断真实到位，以及处理手动拖动和控制器报警。
 
 ## 构建
 

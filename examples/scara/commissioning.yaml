@@ -1,0 +1,65 @@
+# SCARA 接入工作表，不是 launch 或 ROS 参数文件。不会连接设备。
+# 示例是两段 200 mm、Z 向上、法兰绕 Z 旋转的名义模型。换型号须替换全部示例值。
+# null = 未核实；不得据此开放写入。每个机型/固件/安装组合分别填写。
+identity:
+  model: example_rrpr
+  firmware: null
+  controller_revision: null
+  model_geometry_sha256: null
+  installation: null
+  namespace: /scara_demo
+  base_frame: base_link
+  flange_frame: flange
+  active_tcp: flange
+  tcp_revision: null
+  payload_kg: null
+
+# 列表顺序为公开命令顺序；wire_index 从 0 开始，指已核实的固件数组下标。
+# q_si = sign * convert(raw[wire_index], wire_unit) + zero_si，旋转用 rad，直线用 m。
+# bounds_si 为示例指令范围，不能用作安全认证或从中推算实测速度限值。
+joints:
+  - {name: joint1, type: revolute,  wire_index: 0, wire_unit: deg, sign: 1, zero_si: 0.0, bounds_si: [-1.4835298642, 1.4835298642]}
+  - {name: joint2, type: revolute,  wire_index: 1, wire_unit: deg, sign: 1, zero_si: 0.0, bounds_si: [-2.2689280276, 2.2689280276]}
+  - {name: joint3, type: prismatic, wire_index: 2, wire_unit: mm,  sign: 1, zero_si: 0.0, bounds_si: [0.005, 0.245]}
+  - {name: joint4, type: revolute,  wire_index: 3, wire_unit: deg, sign: 1, zero_si: 0.0, bounds_si: [-6.2831853072, 6.2831853072]}
+
+# 仅为解析正解样例，绝非示教点或运动序列。期望值按基座下的法兰位姿填写。
+model_checks:
+  - {wire: [0, 90, 120, -90], flange_xyz_m: [0.2, 0.2, 0.12], flange_yaw_deg: 0}
+  - {wire: [0, -90, 80, 180], flange_xyz_m: [0.2, -0.2, 0.08], flange_yaw_deg: 90}
+  - {wire: [45, -90, 160, 315], flange_xyz_m: [0.282842712475, 0.0, 0.16], flange_yaw_deg: -90}
+
+# 以下只供工程核对，不由离线几何示例执行。每行记录协议依据和实测结果。
+execution:
+  joint_command: null             # 排队终点 / 可覆盖设定值 / 带时间轨迹；分别验证
+  tcp_line: null                  # 原生直线 / 上层插补 / 不支持；说明是法兰还是 TCP
+  jog_start_release: null         # 同时记录是否支持多轴、松手、断流、恢复原倍率
+  controller_interfaces: null    # 控制器名、command/state interfaces、互斥与切换
+  timing_owner: null              # 主机或固件，不能双重插补
+  speed_acceleration: null        # 单位、范围、默认值、全局倍率、是否逐条生效
+  supported_frames_dof: null      # XYZ + 绕哪个轴；固定姿态、工具偏心、手系与腕轴圈数
+  producer_policy: null           # 独占租约或明确声明的共享策略
+  path_and_collision_owner: null  # 上层规划、工装、互锁、工作区与固件限制分别归谁
+feedback:
+  measured_vs_target_fields: null
+  device_period_s: null
+  packet_timeout_s: null
+  repeated_sample_budget_s: null
+  start_evidence: null
+  position_tolerance_si: null     # 以下向量均按 joints 顺序，逐轴填写
+  rest_velocity_si: null
+  rest_spread_si: null
+  continuous_fresh_rest_s: null
+recovery:
+  stop_and_queue_verification: null
+  manual_teach_release: null
+  power_and_alarm_readback: null
+  stale_command_invalidation: null
+acceptance:
+  # 每项记录环境、版本、覆盖、失败、复测、证据引用。保留“未验证”和“不支持”的区别。
+  offline: null
+  simulation: null
+  protocol_loopback: null
+  hardware_read_only: null
+  hardware_motion_and_stop: null
+  independent_metrology: null

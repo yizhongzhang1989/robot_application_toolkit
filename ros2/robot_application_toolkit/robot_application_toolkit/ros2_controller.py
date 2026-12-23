@@ -239,24 +239,28 @@ class Ros2ManagedControllerMixin:
             return {"accepted": True}
 
     def state(self):
-        result = super().state()
-        measured = self.backend.read()
-        result["control_rate_hz"] = measured.get("control_rate_hz", 0.0)
-        result["backend"] = (
-            "hardware" if measured.get("backend") == "ros2_control_hardware" else "simulation"
-        )
-        result["control_framework"] = "ros2_control"
-        if "target_positions" in measured:
-            result["target_positions"] = measured["target_positions"]
-            result["target_tcp_pose"] = self.model.pose(measured["target_positions"])
-        result["freedrive"] = measured.get(
-            "freedrive", {"active": False, "available": True, "confirmed": False}
-        )
-        result["ros2_control"] = measured.get("ros2_control", {})
-        result["impedance"] = measured.get("impedance", {})
-        if measured.get("physical_teach", {}).get("pending") or measured.get("errors"):
-            result["mode"] = measured.get("mode", "fault")
-        return result
+        with self._lock:
+            measured = self.backend.read()
+            result = self._state_from_feedback(measured)
+            result["control_rate_hz"] = measured.get("control_rate_hz", 0.0)
+            result["backend"] = (
+                "hardware" if measured.get("backend") == "ros2_control_hardware" else "simulation"
+            )
+            result["control_framework"] = "ros2_control"
+            if "target_positions" in measured:
+                result["target_positions"] = measured["target_positions"]
+                result["target_tcp_pose"] = self.model.pose(measured["target_positions"])
+            for field in ("target_velocities", "target_accelerations", "target_monotonic_time"):
+                if field in measured:
+                    result[field] = measured[field]
+            result["freedrive"] = measured.get(
+                "freedrive", {"active": False, "available": True, "confirmed": False}
+            )
+            result["ros2_control"] = measured.get("ros2_control", {})
+            result["impedance"] = measured.get("impedance", {})
+            if measured.get("physical_teach", {}).get("pending") or measured.get("errors"):
+                result["mode"] = measured.get("mode", "fault")
+            return result
 
     def info(self):
         data = super().info()
@@ -270,6 +274,7 @@ class Ros2ManagedControllerMixin:
         data["calibration_available"] = False
         data["capabilities"] = [
             "ros2_control",
+            "cartesian_path_preview",
             "trajectory",
             "movej",
             "per_motion_joint_tolerance",
@@ -384,11 +389,40 @@ class Ros2ManagedControllerMixin:
 
     def _run(self):
         previous = time.monotonic()
+        next_publication = previous
+        previous_publication = None
+        tick_sequence = publication_sequence = 0
+        publication_period = getattr(self, "_state_publication_period_s", 0.)
         while not self._closed.wait(0.01):
             now = time.monotonic()
+            tick_sequence += 1
             try:
                 self._tick(now, min(0.05, max(0.001, now - previous)))
-                self.backend.publish_state(self.state())
+                tick_finished = time.monotonic()
+                # The watchdog/action loop keeps its original cadence. A model
+                # adapter may avoid publishing duplicate large hardware histories
+                # faster than that hardware's state source updates.
+                if now >= next_publication:
+                    state = self.state()
+                    publication_sequence += 1
+                    state["application_observation"] = dict(
+                        tick_sequence=tick_sequence, publication_sequence=publication_sequence,
+                        tick_interval_s=now-previous,
+                        publication_interval_s=0. if previous_publication is None else now-previous_publication,
+                    )
+                    previous_publication = now
+                    state_finished = time.monotonic()
+                    self.backend.publish_state(state)
+                    published = time.monotonic()
+                    if published - now > .05 and hasattr(self.backend, "node"):
+                        self.backend.node.get_logger().warning(
+                            "Slow application observation/publication: "
+                            f"source_unix={state.get('timestamp')}, "
+                            f"tick_s={tick_finished-now:.9f}, "
+                            f"state_s={state_finished-tick_finished:.9f}, "
+                            f"publish_s={published-state_finished:.9f}"
+                        )
+                    next_publication = now + publication_period
             except Exception as error:
                 with self._lock:
                     self._error = str(error)

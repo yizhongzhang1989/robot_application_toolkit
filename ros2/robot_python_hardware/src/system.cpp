@@ -52,7 +52,7 @@ class System final : public hardware_interface::SystemInterface {
   Vector position_, velocity_, effort_, command_, held_, lower_, upper_;
   bool configured_{false}, active_{false}, connected_{false}, enabled_{false}, ready_{false};
   bool armed_{false}, claimed_{false}, stopping_{false}, switch_pending_{false};
-  bool maintenance_{false}, idle_{false};
+  bool maintenance_{false}, idle_{false}, passive_observer_{false};
   bool stop_recovery_supported_{false}, recovery_pending_{false};
   bool watchdog_{false}; uint64_t generation_{0};
   double heartbeat_{0.}, last_read_{0.}, rate_{0.}, cap_{0.};
@@ -315,6 +315,9 @@ public:
           json.attr("loads")(param("backend_config", "{}")));
         maintenance_ = py::hasattr(backend_, "maintenance");
         idle_ = py::hasattr(backend_, "idle");
+        // A lifetime property of this adapter, never inferred from a transient
+        // lack of ownership, an idle controller, or a disconnected sample.
+        passive_observer_ = py::getattr(backend_, "passive_observer", py::none()).ptr() == Py_True;
         stop_recovery_supported_ =
           py::getattr(backend_, "stop_recovery_supported", py::none()).ptr() == Py_True &&
           py::hasattr(backend_, "configure_stop_recovery") &&
@@ -331,6 +334,7 @@ public:
       enable_ = node_->create_service<Bool>("hardware/enable", [this](const std::shared_ptr<Bool::Request> req, std::shared_ptr<Bool::Response> res) {
         std::lock_guard<std::recursive_mutex> lock(mutex_);
         try {
+          if (passive_observer_) throw std::runtime_error("Read-only observer cannot change enable state");
           if (claimed_ || switch_pending_) throw std::runtime_error("Deactivate motion controllers first");
           if (stop_recovery_supported_ && !fault_.empty())
             throw std::runtime_error("Explicit stop recovery required before changing enable state");
@@ -378,7 +382,13 @@ public:
   }
   CallbackReturn on_deactivate(const rclcpp_lifecycle::State &) override {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
-    try { inhibit(); active_ = false; return CallbackReturn::SUCCESS; } catch (...) { return CallbackReturn::ERROR; }
+    try {
+      // Detaching a passive reader does not stop an externally controlled device.
+      // Explicit stop requests always go through explicit_stop(), including here.
+      if (!passive_observer_ || armed_ || claimed_ || ready_ || switch_pending_) inhibit();
+      active_ = false;
+      return CallbackReturn::SUCCESS;
+    } catch (...) { return CallbackReturn::ERROR; }
   }
   CallbackReturn on_cleanup(const rclcpp_lifecycle::State &) override { close(); return CallbackReturn::SUCCESS; }
   CallbackReturn on_shutdown(const rclcpp_lifecycle::State &) override { close(); return CallbackReturn::SUCCESS; }

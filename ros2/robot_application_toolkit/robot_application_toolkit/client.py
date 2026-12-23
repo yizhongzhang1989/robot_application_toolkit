@@ -66,6 +66,14 @@ class RobotClient:
     def frames(self):
         return self._request("GET", "frames")
 
+    def configure_frames(self, *, tool=None, reference=None, tcp=None, revision=None):
+        payload = {"tool": tool, "reference": reference}
+        if tcp is not None:
+            payload["tcp"] = tcp
+        if revision is not None:
+            payload["revision"] = revision
+        return self._request("POST", "frames", payload)
+
     def settings(self):
         """Read optional controller runtime settings and their revision/bounds."""
         return self._request("GET", "settings")

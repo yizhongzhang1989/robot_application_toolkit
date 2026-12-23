@@ -25,6 +25,12 @@ export function createControlSession(feedback) {
   }
 
   async function request(path, body) {
+    if (body !== undefined && path === '/api/stop') {
+      // A user stop relinquishes this page's ownership as well as motion.
+      // Sending the owner's token would keep its lease alive in the controller.
+      controlToken = null;
+      return rawRequest(path, body, null);
+    }
     if (body !== undefined && path !== '/api/stop' && !path.startsWith('/api/control/')) {
       if (!controlToken) {
         acquiring ||= rawRequest('/api/control/acquire', {owner: controlOwner, ttl_s: 3}, null)

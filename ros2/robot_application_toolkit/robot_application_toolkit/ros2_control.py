@@ -12,6 +12,23 @@ import threading
 import time
 
 
+def _driver_values_match(actual, requested):
+    # Hardware status can cross a C++ JSON stream with fewer decimal digits
+    # than the binary ROS parameter. Only tolerate serialization roundoff;
+    # this is unrelated to position, velocity, or physical accuracy tolerances.
+    return (
+        isinstance(actual, (list, tuple))
+        and len(actual) == len(requested)
+        and all(
+            type(a) in (float, int)
+            and math.isfinite(a)
+            and math.isfinite(b)
+            and math.isclose(a, b, rel_tol=1e-12, abs_tol=1e-12)
+            for a, b in zip(actual, requested)
+        )
+    )
+
+
 class Ros2ControlTransport:
     name = "ros2_control"
 
@@ -40,7 +57,7 @@ class Ros2ControlTransport:
         import rclpy
         from control_msgs.action import FollowJointTrajectory
         from controller_manager_msgs.srv import ListControllers, SwitchController
-        from geometry_msgs.msg import PoseStamped
+        from geometry_msgs.msg import PoseStamped, TransformStamped
         from rclpy.action import ActionClient
         from rclpy.callback_groups import ReentrantCallbackGroup
         from rclpy.context import Context
@@ -48,6 +65,7 @@ class Ros2ControlTransport:
         from rclpy.signals import SignalHandlerOptions
         from std_msgs.msg import Float64MultiArray, String
         from std_srvs.srv import SetBool, Trigger
+        from tf2_ros import TransformBroadcaster
 
         self.namespace = namespace
         self.context = Context()
@@ -58,6 +76,8 @@ class Ros2ControlTransport:
         self._data, self._received = {}, 0.0
         self._String, self._Array = String, Float64MultiArray
         self._Pose = PoseStamped
+        self._Transform = TransformStamped
+        self.tcp_tf = TransformBroadcaster(self.node)
         self._Switch, self._List = SwitchController, ListControllers
         self._Bool, self._Trigger, self._Action = SetBool, Trigger, FollowJointTrajectory
         self.node.create_subscription(
@@ -289,7 +309,8 @@ class Ros2ControlTransport:
             while time.monotonic() < until:
                 data = self.read()
                 if data.get("connected") and all(
-                    data.get("impedance", {}).get(names[k]) == v for k, v in changes.items()
+                    _driver_values_match(data.get("impedance", {}).get(names[k]), v)
+                    for k, v in changes.items()
                 ):
                     return
                 time.sleep(0.01)
@@ -316,6 +337,27 @@ class Ros2ControlTransport:
                 pose.pose.orientation.w,
             ) = map(float, tcp["orientation"])
             self.pose_pub.publish(pose)
+            frames = state.get("frames", {})
+            tcp_config = frames.get("tcp")
+            if tcp_config:
+                transform = self._Transform()
+                transform.header.stamp = pose.header.stamp
+                prefix = self.namespace.strip("/") + "/"
+                transform.header.frame_id = prefix + tcp_config["mount_frame"]
+                transform.child_frame_id = prefix + "tcp"
+                tool = frames["tool"]
+                (
+                    transform.transform.translation.x,
+                    transform.transform.translation.y,
+                    transform.transform.translation.z,
+                ) = map(float, tool["position"])
+                (
+                    transform.transform.rotation.x,
+                    transform.transform.rotation.y,
+                    transform.transform.rotation.z,
+                    transform.transform.rotation.w,
+                ) = map(float, tool["orientation"])
+                self.tcp_tf.sendTransform(transform)
 
     def trajectory(self, plan, tolerances, speed_tolerance, timeout):
         from builtin_interfaces.msg import Duration

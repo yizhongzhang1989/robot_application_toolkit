@@ -13,6 +13,10 @@ from .client import RobotClient
 from .control_transport import finite_json
 
 
+class RosControlUnavailable(RuntimeError):
+    """Discovery failed before the client sent this service request."""
+
+
 class RosRobotClient(RobotClient):
     """Use ``namespace`` for robot endpoints; ``node_namespace`` places the client node.
 
@@ -191,7 +195,7 @@ class RosRobotClient(RobotClient):
                 self._service = self._node.create_client(Control, self.control_service)
             service = self._service
         if not service.wait_for_service(timeout_sec=max(0.0, deadline - time.monotonic())):
-            raise RuntimeError("ROS control service unavailable; request not sent")
+            raise RosControlUnavailable("ROS control service unavailable; request not sent")
         request = Control.Request()
         request.schema_version = 1
         request.request_id = uuid.uuid4().hex
@@ -222,6 +226,13 @@ class RosRobotClient(RobotClient):
         return finite_json(json.loads(response.result_json))
 
     def _request(self, method, path, payload=None, timeout=None):
+        if method == "POST" and path in {"frames", "settings", "settings/restore"}:
+            operation = {
+                "frames": self.configure_frames,
+                "settings": self.configure_settings,
+                "settings/restore": self.restore_settings,
+            }[path]
+            return operation(**(payload or {}))
         reads = {"info": "info", "state": "state", "frames": "frames", "settings": "settings"}
         writes = {
             "enable": "enable",
@@ -232,8 +243,6 @@ class RosRobotClient(RobotClient):
             "control/acquire": "acquire_control",
             "control/renew": "renew_control",
             "control/release": "release_control",
-            "frames": "configure_frames",
-            "settings": "configure_settings",
             "movej": "movej",
             "movel": "movel",
             "movec": "movec",
@@ -280,8 +289,126 @@ class RosRobotClient(RobotClient):
     def request_status(self, request_id):
         return self._rpc("request_status", {"request_id": request_id})
 
-    def configure_frames(self, *, tool=None, reference=None):
-        return self._request("POST", "frames", {"tool": tool, "reference": reference})
+    def preview_cartesian_path(self, poses, *, speed=0.005, angular_speed=0.05):
+        return self._rpc(
+            "preview_cartesian_path",
+            dict(poses=poses, speed=speed, angular_speed=angular_speed),
+            timeout=30,
+        )
+
+    def configure_frames(self, *, tool=None, reference=None, tcp=None, revision=None):
+        from .configuration_parameters import frame_parameters
+
+        self.set_parameters(
+            frame_parameters(tcp=tcp, tool=tool, reference=reference),
+            frames_revision=revision,
+        )
+        return self.frames()
+
+    def configure_settings(self, changes, revision=None):
+        from .configuration_parameters import encode_setting
+
+        fields = self.settings()["fields"]
+        self.set_parameters(
+            {k: encode_setting(v, fields.get(k)) for k, v in changes.items()},
+            settings_revision=revision,
+        )
+        return dict(accepted=True, changed=list(changes), **self.settings())
+
+    def restore_settings(self, name, revision=None, content_hash=None):
+        from .configuration_parameters import encode_setting, frame_parameters
+
+        saved = self._rpc("load_settings", {"name": name})
+        if content_hash is not None and saved["content_hash"] != content_hash:
+            raise RuntimeError("Saved profile changed; read it again before restoring")
+        frames = saved["frames"]
+        if "tcp" in frames and "tool" in frames:
+            from .tcp_configuration import TcpConfiguration, definition
+
+            config = TcpConfiguration(frames["tcp"]["mount_frame"], frames["tcp"])
+            active = config.definitions[config.active]
+            tool = definition(frames["tool"])
+            if any(
+                not math.isclose(a, b, abs_tol=1e-12)
+                for a, b in zip(active["position"], tool["position"])
+            ) or not math.isclose(
+                abs(sum(a * b for a, b in zip(active["orientation"], tool["orientation"]))),
+                1.0,
+                abs_tol=1e-12,
+            ):
+                raise ValueError("Saved TCP configuration and tool pose disagree")
+        fields = self.settings()["fields"]
+        values = {k: encode_setting(v, fields.get(k)) for k, v in saved["values"].items()}
+        values.update(
+            frame_parameters(
+                tcp=frames.get("tcp"),
+                tool=frames.get("tool") if "tcp" not in frames else None,
+                reference=frames.get("reference"),
+            )
+        )
+        self.set_parameters(
+            values, settings_revision=revision, frames_revision=self.frames()["revision"]
+        )
+        return dict(accepted=True, changed=list(saved["values"]), **self.settings())
+
+    def set_parameters(self, changes, *, frames_revision=None, settings_revision=None):
+        """Set typed configuration through the standard atomic parameter service.
+
+        No automatic retry or persistence. A timeout requires readback; standard
+        parameter services do not provide the control service's request cache.
+        """
+        from rcl_interfaces.srv import SetParametersAtomically
+        from rclpy.parameter import Parameter
+
+        if self.read_only:
+            raise RuntimeError("Read-only robot client")
+        info = self.info()
+        endpoint = info.get("parameters_node")
+        if not endpoint:
+            raise RuntimeError("Controller has no standard configuration parameter interface")
+        values = dict(changes)
+        if any(name.startswith("transaction.") for name in values):
+            raise ValueError("Transaction context is supplied by the client")
+        values.update(
+            {
+                "transaction.server_instance": self.server_instance,
+                "transaction.control_token": self.control_token or "",
+                "transaction.deadline_unix": time.time() + self.timeout,
+            }
+        )
+        for key, revision in (("frames", frames_revision), ("settings", settings_revision)):
+            if revision is not None:
+                if type(revision) is not int or revision < 0:
+                    raise ValueError("Configuration revision must be a nonnegative integer")
+                values[f"transaction.{key}_revision"] = revision
+        request = SetParametersAtomically.Request(
+            parameters=[
+                Parameter(name, value=value).to_parameter_msg() for name, value in values.items()
+            ]
+        )
+        deadline = time.monotonic() + self.timeout
+        service = self._node.create_client(
+            SetParametersAtomically, endpoint + "/set_parameters_atomically"
+        )
+        try:
+            if not service.wait_for_service(timeout_sec=self.timeout):
+                raise RuntimeError("ROS parameter service unavailable; request not sent")
+            if time.monotonic() >= deadline:
+                raise TimeoutError("Parameter discovery timed out; request not sent")
+            done = threading.Event()
+            future = service.call_async(request)
+            future.add_done_callback(lambda _: done.set())
+            if not done.wait(max(0.0, deadline - time.monotonic())):
+                service.remove_pending_request(future)
+                raise TimeoutError(
+                    "ROS parameter result unknown; read back configuration, not retried"
+                )
+            result = future.result().result
+            if not result.successful:
+                raise RuntimeError("ROS parameters rejected: " + result.reason)
+            return result
+        finally:
+            self._node.destroy_client(service)
 
     def _receive(self, message):
         try:

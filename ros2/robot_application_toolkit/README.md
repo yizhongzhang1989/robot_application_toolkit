@@ -5,6 +5,15 @@ SpaceMouse velocity adapter, an HTTP API v1 client, and a read-only interface
 checker. Controllers remain responsible for robot-specific execution.
 
 Supported baseline: Python 3.10+, ROS 2 Humble, Ubuntu 22.04.
+
+The model-injected `Planner` accepts an optional `max_acceleration` in rad/s².
+Automatic-duration paths are uniformly retimed against exact quintic or cubic
+segment acceleration extrema; explicit durations and waypoint times are rejected
+when they exceed the cap. Geometry is unchanged. `Plan.timing` records the original
+duration, applied scale and acceleration peaks when this option is enabled. The
+default is unchanged. This bounds the reference trajectory, not measured motor
+acceleration, actuator feedforward, or jerk.
+
 The HTTP client can be used without ROS or vendor SDKs:
 
 ```python

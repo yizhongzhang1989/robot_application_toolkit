@@ -58,8 +58,12 @@ def browser_ui(robot, tmp_path):
             page = context.new_page()
             page.set_default_timeout(6000)
             page.robot_asset_responses = []
-            page.on('response', lambda r: page.robot_asset_responses.append((r.url, r.status))
-                    if '/robot/' in r.url else None)
+            page.on(
+                "response",
+                lambda r: page.robot_asset_responses.append((r.url, r.status))
+                if "/robot/" in r.url
+                else None,
+            )
             page.on("pageerror", lambda e: errors.append(str(e)))
             # Runtime readiness is not Dashboard readiness; only read-only GETs
             # may be polled. Never replay a control request on startup failure.
@@ -131,6 +135,10 @@ def test_rendered_joint_cartesian_stop_and_explicit_recovery(browser_ui):
     expect(page.locator("#execute-joints")).to_be_disabled()
     click(page, "#stop", "stop")
     assert client.motion(motion["id"])["status"] == "cancelled"
+    wait(lambda: not client.state()["control_lease"]["active"])
+    # The still-open Dashboard must not retain ownership and block the TCP page.
+    client.acquire_control("tcp-after-dashboard-stop", ttl_s=3)
+    client.release_control()
     wait(lambda: not t.read()["command_ready"])
     expect(page.locator("#enable")).to_have_text("恢复控制")
     click(page, "#enable", "enable")
@@ -189,9 +197,9 @@ def test_rendered_model_assets_and_read_only_startup(browser_ui):
     import xml.etree.ElementTree as ET
     from urllib.parse import urljoin
 
-    urdf_url = urljoin(page.url, '/robot/model.urdf')
+    urdf_url = urljoin(page.url, "/robot/model.urdf")
     tree = ET.fromstring(page.request.get(urdf_url).text())
-    expected = {urljoin(urdf_url, mesh.get('filename')) for mesh in tree.iter('mesh')}
+    expected = {urljoin(urdf_url, mesh.get("filename")) for mesh in tree.iter("mesh")}
     for _ in range(100):
         received = dict(page.robot_asset_responses)
         if expected <= received.keys():
@@ -205,3 +213,34 @@ def test_rendered_model_assets_and_read_only_startup(browser_ui):
     assert not t.read()["ros2_control"]["claimed"]
     expect(page.locator("#enable")).to_be_enabled()
     expect(page.locator("#execute-joints")).to_be_disabled()
+
+
+def test_named_tcp_editor_preserves_hold_and_exports_configuration(browser_ui):
+    import json
+
+    from playwright.sync_api import expect
+
+    page, client, transport, context, open_page = browser_ui
+    before = client.state()
+    if page.locator("#frames").count():
+        page.locator('a[href="#frames"]').click()
+    panel = page.locator(".tcp-config-panel")
+    expect(panel.locator("[data-status]")).to_contain_text("当前 flange")
+    panel.locator("[data-name]").fill("probe_tip")
+    panel.locator('[data-value="0"]').fill("12")
+    panel.locator('[data-value="2"]').fill("140")
+    panel.locator('[data-action="save"]').click()
+    expect(panel.locator("[data-status]")).to_contain_text("当前 probe_tip")
+    assert client.frames()["tool"]["position"] == [0.012, 0, 0.14]
+    after = client.state()
+    assert after["positions"] == before["positions"]
+    assert after["target_positions"] == before["target_positions"]
+    assert not after["enabled"]
+    with page.expect_download() as downloaded:
+        panel.locator('[data-action="export"]').click()
+    data = json.load(open(downloaded.value.path()))
+    assert data["tcp"]["active"] == "probe_tip"
+    panel.locator("[data-select]").select_option("flange")
+    panel.locator('[data-action="activate"]').click()
+    expect(panel.locator("[data-status]")).to_contain_text("当前 flange")
+    assert client.frames()["tool"]["position"] == [0, 0, 0]

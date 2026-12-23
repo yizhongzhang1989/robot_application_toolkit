@@ -1,6 +1,8 @@
 # 跨机械臂 ros2_control 接入
 
 新设备的测量链、负载辨识、影子阻抗调度和独立复测见[轨迹精度调试指南](tracking-commissioning.md)。
+固件自主插补的机器人先核实队列与覆盖语义，见[SCARA 配置指南](scara-commissioning.md)
+和[M1 Pro 单点 JTC 对照](dobot-m1-pro.md)。下文的 Piper / Nero 流式配置不自动适用于此类设备。
 
 Piper 与 Nero 的新 `control.launch.py` 使用相同的上游控制器：
 `joint_state_broadcaster`、`joint_trajectory_controller`、
@@ -24,11 +26,16 @@ controller_manager 和硬件服务，校验反馈中的关节身份。发现后�
 
 Piper 使用原生 C++ `PiperSystem`，直接连接 CAN／补偿库。
 `robot_python_hardware/System` 则在 controller_manager 进程中调用 Python SDK 适配器，
-当前由 Nero 使用。它提供 position 命令和 position/velocity/effort 状态；SDK 接收线程
+由 Nero 和 Dobot M1 Pro 使用。它提供 position 命令和 position/velocity/effort 状态；SDK 接收线程
 只接收反馈，目标由 controller_manager 的 read/write 周期输出，不再启动旧驱动服务。
 该 Python 适配器是普通 Linux 线程上的功能实现，没有硬实时延迟保证。
 硬件插件按 URDF 校验反馈关节名称及顺序，整帧通过长度、有限数值和时间校验后
 才更新导出的状态。错误帧关闭命令门；恢复反馈不能自行恢复运动。
+
+纯观察适配器可在构造时声明 `passive_observer = True`，在该实例整个生命周期内
+不能切换使能状态。管理器停用这类观察器时，若未授权、没有命令接口占用、没有切换
+且后端不接受指令，仅结束观察，不要求外部设备停机。显式 `hardware/stop` 仍调用
+后端核实结果。普通适配器即使暂时空闲或失联，也不会自动转为观察器。
 
 ## 指令与失效语义
 

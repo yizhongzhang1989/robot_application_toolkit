@@ -84,6 +84,21 @@ def completed(client, motion):
     assert result["status"] == "succeeded", result
 
 
+def test_cartesian_preview_is_available_without_arming_or_claiming(robot):
+    t, client, _ = robot
+    before = client.query_state()
+    assert "cartesian_path_preview" in client.info()["capabilities"]
+    preview = client.preview_cartesian_path([before["tcp_pose"]])
+    assert preview["frames"] == before["frames"]
+    assert preview["start_positions"] == before["positions"]
+    assert len(preview["segments"]) == 1 and preview["duration"] >= 1
+    after = client.query_state()
+    assert after["positions"] == before["positions"]
+    assert not after["enabled"] and not after["control_lease"]["active"]
+    assert not t.read()["ros2_control"]["armed"]
+    assert not t.read()["ros2_control"]["claimed"]
+
+
 def test_same_joint_cartesian_and_servo_workflow(robot):
     t, client, _ = robot
     state = client.state()
@@ -225,3 +240,68 @@ def test_stale_application_heartbeat_generation_cannot_keep_motion_alive(robot):
     client.enable()
     completed(client, client.movej(client.state()["positions"], duration=0.0))
     client.release_control()
+
+
+def test_named_tcp_switch_updates_feedback_and_tf_without_joint_commands(robot):
+    import numpy as np
+    from robot_application_toolkit.tcp_calibration import pose_matrix
+    from tf2_msgs.msg import TFMessage
+
+    transport, client, _ = robot
+    transforms = []
+    sub = transport.node.create_subscription(
+        TFMessage, "/tf", lambda msg: transforms.extend(msg.transforms), 10
+    )
+    try:
+        initial = client.state()
+        assert initial["frames"]["tcp"]["active"] == "flange"
+        client.acquire_control("tcp-configuration-test", ttl_s=30)
+        pose = dict(position=[0.02, -0.01, 0.14], orientation=[0, 0, 0, 1])
+        frames = client.frames()
+        configured = client.configure_frames(
+            tcp={"definitions": {"tip": pose}, "active": "tip"}, revision=frames["revision"]
+        )
+        wait(lambda: client.state()["frames"]["revision"] == configured["revision"])
+        after = client.state()
+        np.testing.assert_allclose(
+            pose_matrix(after["tcp_pose"]),
+            pose_matrix(initial["tcp_pose"]) @ pose_matrix(pose),
+            atol=1e-10,
+        )
+        assert after["positions"] == initial["positions"]
+        assert after["target_positions"] == initial["target_positions"]
+        assert not after["enabled"]
+        expected_parent = transport.namespace.strip("/") + "/" + configured["tcp"]["mount_frame"]
+        wait(
+            lambda: any(
+                t.child_frame_id == transport.namespace.strip("/") + "/tcp"
+                and t.header.frame_id == expected_parent
+                and abs(t.transform.translation.z - 0.14) < 1e-12
+                for t in transforms
+            )
+        )
+        with pytest.raises(RuntimeError):
+            client.configure_frames(tcp={"active": "flange"}, revision=frames["revision"])
+        with pytest.raises(RuntimeError):
+            client.configure_frames(tcp={"active": "unknown"}, revision=configured["revision"])
+        client.enable()
+        client.servo_joints(after["positions"])
+        with pytest.raises(RuntimeError):
+            client.configure_frames(tcp={"active": "flange"}, revision=configured["revision"])
+        with pytest.raises(RuntimeError):
+            client.configure_frames(tool=pose)
+        client.stop()
+        client.release_control()
+        client.acquire_control("tcp-after-stop", ttl_s=30)
+        wait(
+            lambda: not any(
+                client.query_state().get("ros2_control", {}).get(key)
+                for key in ("armed", "claimed", "stopping")
+            )
+        )
+        frames = client.frames()
+        client.configure_frames(tcp={"active": "flange"}, revision=frames["revision"])
+        assert client.frames()["tcp"]["active"] == "flange"
+        client.release_control()
+    finally:
+        transport.node.destroy_subscription(sub)

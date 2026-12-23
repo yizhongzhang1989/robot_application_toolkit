@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 
 import uvicorn
 
+from .configuration_parameters import CONFIGURATION_OPERATIONS
 from .control_transport import OPERATIONS, READS
 from .ros_state import RosRobotClient
 
@@ -26,6 +27,8 @@ POSITIONAL = {
 
 
 class RosDashboard:
+    configuration_via_parameters = True
+
     def __init__(self, namespace):
         self.client = RosRobotClient(
             namespace=namespace, node_name="dashboard", node_namespace=namespace, timeout=5.0
@@ -53,6 +56,8 @@ class RosDashboard:
                 return self._call(operation, payload)
         if operation not in READS and client.server_instance is None:
             client._rpc("info")  # Pin this transaction before sending a command.
+        if operation in CONFIGURATION_OPERATIONS:
+            return getattr(client, operation)(**payload)
         return client._rpc(operation, payload)
 
     def calibration_file(self, job_id, name):
@@ -64,7 +69,7 @@ class RosDashboard:
         return path
 
     def __getattr__(self, operation):
-        if operation not in OPERATIONS:
+        if operation not in OPERATIONS | CONFIGURATION_OPERATIONS:
             raise AttributeError(operation)
 
         def invoke(*args, **kwargs):

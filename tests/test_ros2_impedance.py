@@ -46,7 +46,7 @@ def impedance_robot(request, tmp_path):
         process = subprocess.Popen(
             command, stdout=stream, stderr=subprocess.STDOUT, start_new_session=True, cwd=tmp_path
         )
-    t = Ros2ControlTransport(namespace)
+    t = Ros2ControlTransport(namespace, node_name="impedance_observer")
     client = RosRobotClient(namespace=namespace, timeout=5.0)
     try:
         t.ready(timeout=12.0)

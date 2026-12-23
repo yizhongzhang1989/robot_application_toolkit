@@ -4,8 +4,17 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.interpolate import CubicHermiteSpline, CubicSpline
+from scipy.interpolate import CubicHermiteSpline, CubicSpline, PPoly
 from scipy.spatial.transform import Rotation, RotationSpline, Slerp
+
+
+# Rest-to-rest normalized progress: velocity peak 2, acceleration peak 5,
+# piecewise constant jerk +/-50. Integrating once fixes continuity at every
+# boundary; this limits progress jerk, not the robot's joint-space jerk.
+_S_CURVE_KNOTS = np.array([0., .1, .4, .5, .6, .9, 1.])
+_S_CURVE_PROGRESS = PPoly(
+    np.array([[50., 0., -50., -50., 0., 50.]]), _S_CURVE_KNOTS
+).antiderivative(3)
 
 
 def vector(value, n, name):
@@ -38,6 +47,7 @@ class Plan:
     times: np.ndarray
     positions: np.ndarray
     velocities: np.ndarray | None = None
+    timing: dict | None = None
 
     def __post_init__(self):
         self.duration = float(self.times[-1])
@@ -68,6 +78,23 @@ class Plan:
             None if self.velocities is None else self.velocities / factor,
         )
 
+    def acceleration_peaks(self):
+        """Exact per-axis acceleration magnitude, including both sides of knots."""
+        if self.duration == 0:
+            return np.zeros(self.positions.shape[1])
+        if self._spline is None:
+            # Quintic rest-to-rest blend: max |s''| = 10 / sqrt(3).
+            return np.max(
+                10 / math.sqrt(3) * np.abs(np.diff(self.positions, axis=0))
+                / np.diff(self.times)[:, None] ** 2, axis=0
+            )
+        # A cubic's acceleration is linear on each segment. Evaluate each
+        # segment independently so a left-hand knot maximum is not missed.
+        coefficients = self._spline.c
+        begin = 2 * coefficients[1]
+        end = begin + 6 * coefficients[0] * np.diff(self.times)[:, None]
+        return np.maximum(np.max(np.abs(begin), axis=0), np.max(np.abs(end), axis=0))
+
     def extrema_times(self, derivatives=(1,)):
         """All knots and exact spline extrema; quintic segments are monotone."""
         times = np.unique(self.times)
@@ -79,12 +106,18 @@ class Plan:
 
 
 class Planner:
-    def __init__(self, model, max_velocity=None):
+    def __init__(self, model, max_velocity=None, *, max_acceleration=None):
         if max_velocity is not None and (
             isinstance(max_velocity, bool) or not math.isfinite(max_velocity) or max_velocity <= 0
         ):
             raise ValueError("max_velocity must be positive and finite")
+        if max_acceleration is not None and (
+            isinstance(max_acceleration, bool)
+            or not math.isfinite(max_acceleration) or max_acceleration <= 0
+        ):
+            raise ValueError("max_acceleration must be positive and finite")
         self.model = model
+        self.acceleration = np.inf if max_acceleration is None else max_acceleration
         self.velocity = (
             np.full(len(model.names), np.inf)
             if max_velocity is None
@@ -153,12 +186,34 @@ class Planner:
             q, dq = plan.sample(t)
             self.joints(q)
             peak = max(peak, float(np.max(np.abs(dq) / self.velocity)))
-        if peak > 1.0001:
+        acceleration = plan.acceleration_peaks() if math.isfinite(self.acceleration) else None
+        acceleration_ratio = (
+            float(np.max(acceleration / self.acceleration)) if acceleration is not None else 0.
+        )
+        factor = max(peak, math.sqrt(acceleration_ratio))
+        original_duration = plan.duration
+        if peak > 1.0001 or acceleration_ratio > 1.0001:
             if not retime:
+                if acceleration_ratio > 1.0001:
+                    raise ValueError(
+                        f"trajectory exceeds joint acceleration limit by {acceleration_ratio:.2f}x; "
+                        "increase duration"
+                    )
                 raise ValueError(
                     f"trajectory exceeds joint velocity limits by {peak:.2f}x; increase duration"
                 )
-            plan = plan.scale_time(peak * 1.01)
+            plan = plan.scale_time(factor * 1.01)
+        if acceleration is not None:
+            plan.timing = {
+                "original_duration_s": original_duration,
+                "duration_s": plan.duration,
+                "scale": plan.duration / original_duration,
+                "velocity_ratio_before": peak,
+                "acceleration_limit_rad_s2": self.acceleration,
+                "acceleration_peak_before_rad_s2": acceleration.tolist(),
+                "acceleration_peak_after_rad_s2": plan.acceleration_peaks().tolist(),
+                "scope": "Reference acceleration only; not actuator or measured acceleration, no jerk guarantee.",
+            }
         return plan
 
     def movej(self, start, end, duration=0.0):
@@ -169,6 +224,9 @@ class Planner:
             raise ValueError("duration must be nonnegative and finite")
         if duration == 0:
             required = float(np.max(1.875 * np.abs(q - start) / self.velocity))
+            required = max(required, math.sqrt(float(np.max(
+                10 / math.sqrt(3) * np.abs(q - start) / self.acceleration
+            ))))
             if required == 0:
                 # Direct setpoints contain only the new target. A retained
                 # motor hold or a manually dragged pose outside the URDF must
@@ -221,8 +279,11 @@ class Planner:
         )
 
     def cartesian(
-        self, start, end_pose, via_pose=None, duration=None, speed=0.03, angular_speed=0.3
+        self, start, end_pose, via_pose=None, duration=None, speed=0.03, angular_speed=0.3,
+        *, time_profile="quintic",
     ):
+        if time_profile not in ("quintic", "s_curve"):
+            raise ValueError("time_profile must be quintic or s_curve")
         if (
             not math.isfinite(speed)
             or not math.isfinite(angular_speed)
@@ -289,8 +350,10 @@ class Planner:
                 float(np.max(np.linalg.norm(orientation(rotation_samples, 1), axis=1))) * 1.01
             )
         auto = duration is None
+        progress_peak = 2. if time_profile == "s_curve" else 1.875
         duration = (
-            max(0.5, 1.875 * distance / speed, 1.875 * angular_slope / angular_speed)
+            max(0.5, progress_peak * distance / speed,
+                progress_peak * angular_slope / angular_speed)
             if auto
             else float(duration)
         )
@@ -305,10 +368,16 @@ class Planner:
         if count > 20000 or duration >= 400:
             raise ValueError("path too long; split into shorter paths")
         times = np.linspace(0, duration, count)
+        if time_profile == "s_curve":
+            # Include every jerk boundary without near-duplicate floating point
+            # knots, and preserve the same geometry when duration changes.
+            phases = np.unique(np.round(np.r_[np.linspace(0, 1, count), _S_CURVE_KNOTS], 14))
+            times = phases * duration
         qs, seed = [], np.asarray(start)
         for t in times:
             u = t / duration
-            s = 10 * u**3 - 15 * u**4 + 6 * u**5
+            s = (float(np.clip(_S_CURVE_PROGRESS(u), 0., 1.))
+                 if time_profile == "s_curve" else 10 * u**3 - 15 * u**4 + 6 * u**5)
             T = np.eye(4)
             T[:3, :3], T[:3, 3] = orientation(s).as_matrix(), position(s)
             q = self.joints(self.model.inverse(T, seed))
@@ -322,4 +391,8 @@ class Planner:
         # exactly reproduce that spline, including zero endpoint velocity.
         zero = np.zeros(len(start))
         vs = CubicSpline(times, qs, bc_type=((1, zero), (1, zero)))(times, 1)
-        return self.validate(Plan(times, qs, vs), retime=auto)
+        result = self.validate(Plan(times, qs, vs), retime=auto)
+        if time_profile == "s_curve":
+            result.timing = dict(result.timing or {}, cartesian_time_profile=time_profile,
+                                 progress_peak_velocity=progress_peak)
+        return result

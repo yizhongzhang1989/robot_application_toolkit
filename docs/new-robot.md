@@ -4,6 +4,8 @@
 首先实现 [接口 v1](interface-v1.md)，然后用这里的通用工具验收。
 ros2_control 驱动入口、Python SDK 适配与标定采集要求见
 [机械臂接入契约](robot_adapter_contract.md)。
+平面双连杆、升降轴、腕轴组合请先读[SCARA 配置指南](scara-commissioning.md)，
+复制[配置工作表](../examples/scara/commissioning.yaml)，再对照[M1 Pro 的开发取舍](dobot-m1-pro.md)。
 
 ## 推荐开发顺序
 
@@ -13,12 +15,11 @@ ros2_control 驱动入口、Python SDK 适配与标定采集要求见
    通过 `info` 报告自由度和能力；不要假定所有机器人都是六轴。
 3. 实现显式 enable / stop / disable、反馈就绪和故障状态。独立控制循环及单调时钟看门狗
    放在型号控制器内；工具退出、ROS 断流都不能导致目标无限推进。
-4. 实现 `servo_twist`：校验有限速度和 frame，基座/TCP 语义正确，使用厂家 Cartesian servo
-   或该型号自己的 Jacobian/IK，加入关节限制、奇异点、加速度及厂商运行模式约束。
-   此时可使用 SpaceMouse 做仿真输入，不需要改遥操代码。
-5. 完成关节/TCP 实时目标和时间轨迹；不能支持的能力不宣称支持，请求明确返回错误。
-   实现执行反馈、取消、中止及实际到位判据。只实现 twist 的控制器可做初期遥操，
-   不能据此宣称完整通过 v1。
+4. 先验证指令语义。设备支持可覆盖的实时设定值时，再实现 `servo_twist`、关节或位姿流，
+   核对 frame、奇异点、限速、断流和停止；只有 `servo_twist` 可用时才接入 SpaceMouse 速度遥操。
+   固件只提供排队目标时，优先实现单次下发、硬件终态与清队停止，不能用密集入队模拟伺服。
+5. 按声明能力验收关节、TCP、点动和时间轨迹，逐项验证反馈、取消、中止及实际到位。
+   不支持的请求明确拒绝；离散目标子集或单一 twist 接口均不代表完整通过 v1。
 6. 在模拟器上先通过接口和行为测试，再按型号仓库的现场流程验收真机。
    将仓库地址、命名空间、能力、版本和验证结果添加到 controllers.yaml 及验证记录。
 
@@ -57,7 +58,9 @@ docs/                      固件版本、标定、模式限制及验收证据
 | 两个 namespace | 输入只作用于所选机器人 |
 | 物理输入拔插、服务重启、网络中断 | 保存实测停止及恢复行为，核实输入缓存问题 |
 
-第一轮运行 `robot_check --url URL --output report.json`，其后对新模拟器复用
+实时遥操基线可先运行 `robot_check --url URL --output report.json`。该工具要求
+`servo_twist` 和 `stream_timeout`；离散控制器可用 `python examples/inspect_robot.py --url URL`
+读取实际能力，单独验证其支持的接口。其后对新模拟器复用
 `tests/test_controllers.py` 的真实 ROS 链路测试模式。报告中写明固件、模型、TCP、软件 commit、
 限速和测试环境。静态快照检查、仿真通过、真机通过分别记录，不互相代替。
 

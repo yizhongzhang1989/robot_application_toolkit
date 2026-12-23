@@ -14,6 +14,16 @@ controllers:
     namespace: /robot
     simulation_url: http://127.0.0.1:18088
     namespace_cli: null  # Current CLI fixes /robot; RosBridge accepts namespace.
+  # Capability discovery and firmware-specific settings remain in the model repository.
+  dobot:
+    repository: https://github.com/yizhongzhang1989/dobot_control
+    model: Dobot M1 Pro
+    maturity: development
+    namespace: /dobot
+    simulation_url: http://127.0.0.1:8096
+    namespace_cli: 'namespace:='
+    control_framework: ros2_control
+    joint_types: [revolute, revolute, prismatic, revolute]
   ur:
     maturity: planned
   duco:

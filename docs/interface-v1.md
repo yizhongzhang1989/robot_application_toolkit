@@ -4,19 +4,28 @@
 例如 `/cell_a/arm_left`。控制器一启动就注册订阅和服务；没有遥操时仍可发布状态。
 不得因出现订阅者或收到第一条指令而自动使能电机。
 
+配置写入已迁移到[标准 ROS 参数服务](configuration-parameters.md)，包括 TCP、参考坐标、
+运行参数和保存配置的恢复。旧 JSON 控制配置操作及直接 HTTP 配置写入已退役。
+
 ## ROS 2 必需接口
 
 当前扩展提供 `N/control`（`robot_application_interfaces/srv/Control`）：原生 ROS 租约、
-参数、坐标、运动接受与终态查询；不经 HTTP 转发。`RosRobotClient(namespace=N)` 的
+运动接受与终态查询；配置写入使用 `N/robot_interface/set_parameters_atomically`，
+不经 HTTP 转发。`RosRobotClient(namespace=N)` 的
 所有方法使用 ROS，旧 `(url, namespace)` 签名中的 URL 仅为兼容，不用于连接。
 服务消息源定义在 `ros2/robot_application_interfaces/srv/Control.srv`，需先 colcon
 构建并 source 安装环境。`RosControlServer(node, controller, control_scope=...)` 可将
 新控制器的公共方法接到该接口，不要求具体型号或轴数。
 
 事务携带 schema_version=1、request_id、server_instance、operation、payload_json、
-control_token、deadline_unix。除读取、申请租约和外部 stop 外，修改操作要求令牌；
+control_token、deadline_unix。默认除读取、申请租约和外部 stop 外，修改操作要求令牌；
 底层控制器继续校验互锁、参数 revision 及租约，独立执行过期保持。读 info 建立
 服务实例身份；重启后拒绝旧实例，不能自动重新获得控制权。
+
+只有控制器实现显式声明 `shared_commands = True` 才采用共享指令模式。M1 Pro 的可写
+实例在 capabilities 公布 `shared_commands`，客户端将 control_token 留空，无需申请或续租。
+指令冲突、显式使能、停止和运行看门狗由该控制器处理。请求不能修改服务端策略；
+实例绑定、截止时间、请求去重、只读限制、参数版本校验仍然生效。
 
 deadline 最多未来 30 秒，服务开始处理前拒绝过期请求。修改请求缓存 60 秒、最多
 4096 条，同 ID 同内容返回已有结果或 IN_PROGRESS，不同内容拒绝，缓存满时拒绝
@@ -56,10 +65,15 @@ v1 兼容别名 `base`、`tool`；工具只发规范名称。不支持的 frame 
 
 SI 单位：转动关节 rad、rad/s、N·m；TCP m、m/s、rad/s；四元数 `[x,y,z,w]`。
 首版以转动关节机械臂为基线，移动底盘、直线关节和夹爪应另行定义能力扩展，不能隐式套用。
+混合轴扩展示例见[SCARA 接入指南](scara-commissioning.md)：逐轴声明 `joint_types`，
+直线轴位置、速度、力使用 m、m/s、N。仅支持单点的控制器须声明动作子集，
+不能因为载入了 JTC 就宣称支持定时多点轨迹或实时流。
 
 `GET /api/info` 必需字段：`api_version="1.0"`、`joint_names`、`joint_limits`
 （逐关节 lower/upper/velocity）、`capabilities`、`control_rate_hz`、`stream_timeout`、
 `feedback_timeout`、`base_frame`、`tcp_frame`、`units`。建议报告实际 TCP 偏移、模型、终点容差及超时参数。
+Piper/Nero 的命名 TCP 扩展、法兰默认值、坐标修订与停稳切换见
+[TCP 配置契约](tcp-configuration.md)；`frames.tool` 始终表示当前活动工具变换。
 客户端按能力选择功能，不按型号或固定六轴判断。扩展字段允许存在，删除/改义需要主版本升级。
 
 `GET /api/state` 必需字段：`joint_names`、`positions`、`velocities`、`efforts`、
@@ -202,3 +216,13 @@ observation_s=300)`，对应 ROS 同名事务及 HTTP
 成功状态 `adopted_bounded_hold` 只代表配置恢复，实物静止与精度验证字段仍为 false。
 原 `holding_gains_accept` 的静止合同不变；缺少此能力的控制器明确拒绝，客户端
 不回退 HTTP、不自动重试。中断后的再次请求必须显式发出，并从零观察完整窗口。
+
+
+`Planner.cartesian(..., time_profile="s_curve")` 可显式选择分段常跃度的路径进度，
+起止速度与加速度为零，归一化峰值速度/加速度/跃度为 2/5/50。
+相同路径和请求峰值速度下，时长系数由默认五次曲线的 1.875 改为 2；
+线、圆弧和旋转仍使用同一几何路径、IK、连续加速度关节样条及原关节位置/速度检查。
+可选关节加速度限制仍会重定时，并记录实际时长和缩放；显式时长超限仍拒绝。
+这只规定笛卡尔进度曲线，不保证关节跃度上限或实测速度/精度。
+默认 `quintic` 行为不变；调用者通过标准关节轨迹动作执行生成的计划，
+选择该参数或导入规划器本身不使能、不发送运动。

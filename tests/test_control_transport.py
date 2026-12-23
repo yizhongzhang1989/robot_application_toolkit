@@ -44,6 +44,29 @@ def request(server, operation, payload=None, token="", **updates):
     )
 
 
+def test_shared_commands_require_explicit_server_policy_and_preserve_fences():
+    class Shared:
+        shared_commands = True
+
+        def __init__(self):
+            self.moves = []
+
+        def movej(self, positions):
+            self.moves.append(positions)
+            return {"id": "first"}
+
+    controller = Shared()
+    server = ControlDispatcher(controller, control_scope)
+    move = request(server, "movej", {"positions": [0.2]})
+    assert server.dispatch(dict(move, server_instance="old"))["code"] == "SERVER_CHANGED"
+    assert server.dispatch(dict(move, deadline_unix=server.wall_clock() - 1))["success"] is False
+    result = server.dispatch(move)
+    assert result["success"] and server.dispatch(move) == result
+    assert server.dispatch(dict(move, payload_json='{"positions":[0]}'))["code"] == "REQUEST_ID_CONFLICT"
+    assert controller.moves == [[0.2]]
+    assert server.dispatch(request(server, "acquire_control"))["code"] == "UNSUPPORTED_CAPABILITY"
+
+
 def test_lease_identity_idempotency_stop_and_restart_fence():
     controller = Controller()
     server = ControlDispatcher(controller, control_scope)
