@@ -11,6 +11,7 @@ from robot_application_toolkit.tcp_configuration import (
     model_binding,
     require_stationary,
 )
+
 from robot_calibration_ros.tcp_calibration.console import TcpConsole
 from robot_calibration_ros.tcp_motion import TcpMotion
 
