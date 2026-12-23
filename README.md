@@ -15,6 +15,11 @@ flowchart TB
     Controller --> Robot[机器人设备]
 ```
 
+[独立 Modbus RTU 节点](docs/guides/modbus-rtu.md) 提供共享总线服务和按从站绑定的
+客户端。具体设备的寄存器映射和业务逻辑由工位维护。
+部署 USB-RS485、CH340 等串口设备时，可复用
+[USB 串口持久授权技能和脚本](skills/usb-serial-access/SKILL.md)，默认只预览规则。
+
 ## 机器人标定与视觉
 
 本仓库直接固定 `third_party/industry_cv` 和 `third_party/camera_calibration_toolkit`。
