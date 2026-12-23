@@ -62,7 +62,10 @@ def test_shared_commands_require_explicit_server_policy_and_preserve_fences():
     assert server.dispatch(dict(move, deadline_unix=server.wall_clock() - 1))["success"] is False
     result = server.dispatch(move)
     assert result["success"] and server.dispatch(move) == result
-    assert server.dispatch(dict(move, payload_json='{"positions":[0]}'))["code"] == "REQUEST_ID_CONFLICT"
+    assert (
+        server.dispatch(dict(move, payload_json='{"positions":[0]}'))["code"]
+        == "REQUEST_ID_CONFLICT"
+    )
     assert controller.moves == [[0.2]]
     assert server.dispatch(request(server, "acquire_control"))["code"] == "UNSUPPORTED_CAPABILITY"
 

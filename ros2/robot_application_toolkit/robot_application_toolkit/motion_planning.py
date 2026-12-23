@@ -7,13 +7,12 @@ import numpy as np
 from scipy.interpolate import CubicHermiteSpline, CubicSpline, PPoly
 from scipy.spatial.transform import Rotation, RotationSpline, Slerp
 
-
 # Rest-to-rest normalized progress: velocity peak 2, acceleration peak 5,
 # piecewise constant jerk +/-50. Integrating once fixes continuity at every
 # boundary; this limits progress jerk, not the robot's joint-space jerk.
-_S_CURVE_KNOTS = np.array([0., .1, .4, .5, .6, .9, 1.])
+_S_CURVE_KNOTS = np.array([0.0, 0.1, 0.4, 0.5, 0.6, 0.9, 1.0])
 _S_CURVE_PROGRESS = PPoly(
-    np.array([[50., 0., -50., -50., 0., 50.]]), _S_CURVE_KNOTS
+    np.array([[50.0, 0.0, -50.0, -50.0, 0.0, 50.0]]), _S_CURVE_KNOTS
 ).antiderivative(3)
 
 
@@ -85,8 +84,11 @@ class Plan:
         if self._spline is None:
             # Quintic rest-to-rest blend: max |s''| = 10 / sqrt(3).
             return np.max(
-                10 / math.sqrt(3) * np.abs(np.diff(self.positions, axis=0))
-                / np.diff(self.times)[:, None] ** 2, axis=0
+                10
+                / math.sqrt(3)
+                * np.abs(np.diff(self.positions, axis=0))
+                / np.diff(self.times)[:, None] ** 2,
+                axis=0,
             )
         # A cubic's acceleration is linear on each segment. Evaluate each
         # segment independently so a left-hand knot maximum is not missed.
@@ -113,7 +115,8 @@ class Planner:
             raise ValueError("max_velocity must be positive and finite")
         if max_acceleration is not None and (
             isinstance(max_acceleration, bool)
-            or not math.isfinite(max_acceleration) or max_acceleration <= 0
+            or not math.isfinite(max_acceleration)
+            or max_acceleration <= 0
         ):
             raise ValueError("max_acceleration must be positive and finite")
         self.model = model
@@ -188,7 +191,7 @@ class Planner:
             peak = max(peak, float(np.max(np.abs(dq) / self.velocity)))
         acceleration = plan.acceleration_peaks() if math.isfinite(self.acceleration) else None
         acceleration_ratio = (
-            float(np.max(acceleration / self.acceleration)) if acceleration is not None else 0.
+            float(np.max(acceleration / self.acceleration)) if acceleration is not None else 0.0
         )
         factor = max(peak, math.sqrt(acceleration_ratio))
         original_duration = plan.duration
@@ -224,9 +227,10 @@ class Planner:
             raise ValueError("duration must be nonnegative and finite")
         if duration == 0:
             required = float(np.max(1.875 * np.abs(q - start) / self.velocity))
-            required = max(required, math.sqrt(float(np.max(
-                10 / math.sqrt(3) * np.abs(q - start) / self.acceleration
-            ))))
+            required = max(
+                required,
+                math.sqrt(float(np.max(10 / math.sqrt(3) * np.abs(q - start) / self.acceleration))),
+            )
             if required == 0:
                 # Direct setpoints contain only the new target. A retained
                 # motor hold or a manually dragged pose outside the URDF must
@@ -279,8 +283,15 @@ class Planner:
         )
 
     def cartesian(
-        self, start, end_pose, via_pose=None, duration=None, speed=0.03, angular_speed=0.3,
-        *, time_profile="quintic",
+        self,
+        start,
+        end_pose,
+        via_pose=None,
+        duration=None,
+        speed=0.03,
+        angular_speed=0.3,
+        *,
+        time_profile="quintic",
     ):
         if time_profile not in ("quintic", "s_curve"):
             raise ValueError("time_profile must be quintic or s_curve")
@@ -350,10 +361,11 @@ class Planner:
                 float(np.max(np.linalg.norm(orientation(rotation_samples, 1), axis=1))) * 1.01
             )
         auto = duration is None
-        progress_peak = 2. if time_profile == "s_curve" else 1.875
+        progress_peak = 2.0 if time_profile == "s_curve" else 1.875
         duration = (
-            max(0.5, progress_peak * distance / speed,
-                progress_peak * angular_slope / angular_speed)
+            max(
+                0.5, progress_peak * distance / speed, progress_peak * angular_slope / angular_speed
+            )
             if auto
             else float(duration)
         )
@@ -376,8 +388,11 @@ class Planner:
         qs, seed = [], np.asarray(start)
         for t in times:
             u = t / duration
-            s = (float(np.clip(_S_CURVE_PROGRESS(u), 0., 1.))
-                 if time_profile == "s_curve" else 10 * u**3 - 15 * u**4 + 6 * u**5)
+            s = (
+                float(np.clip(_S_CURVE_PROGRESS(u), 0.0, 1.0))
+                if time_profile == "s_curve"
+                else 10 * u**3 - 15 * u**4 + 6 * u**5
+            )
             T = np.eye(4)
             T[:3, :3], T[:3, 3] = orientation(s).as_matrix(), position(s)
             q = self.joints(self.model.inverse(T, seed))
@@ -393,6 +408,9 @@ class Planner:
         vs = CubicSpline(times, qs, bc_type=((1, zero), (1, zero)))(times, 1)
         result = self.validate(Plan(times, qs, vs), retime=auto)
         if time_profile == "s_curve":
-            result.timing = dict(result.timing or {}, cartesian_time_profile=time_profile,
-                                 progress_peak_velocity=progress_peak)
+            result.timing = dict(
+                result.timing or {},
+                cartesian_time_profile=time_profile,
+                progress_peak_velocity=progress_peak,
+            )
         return result

@@ -392,7 +392,7 @@ class Ros2ManagedControllerMixin:
         next_publication = previous
         previous_publication = None
         tick_sequence = publication_sequence = 0
-        publication_period = getattr(self, "_state_publication_period_s", 0.)
+        publication_period = getattr(self, "_state_publication_period_s", 0.0)
         while not self._closed.wait(0.01):
             now = time.monotonic()
             tick_sequence += 1
@@ -406,21 +406,24 @@ class Ros2ManagedControllerMixin:
                     state = self.state()
                     publication_sequence += 1
                     state["application_observation"] = dict(
-                        tick_sequence=tick_sequence, publication_sequence=publication_sequence,
-                        tick_interval_s=now-previous,
-                        publication_interval_s=0. if previous_publication is None else now-previous_publication,
+                        tick_sequence=tick_sequence,
+                        publication_sequence=publication_sequence,
+                        tick_interval_s=now - previous,
+                        publication_interval_s=0.0
+                        if previous_publication is None
+                        else now - previous_publication,
                     )
                     previous_publication = now
                     state_finished = time.monotonic()
                     self.backend.publish_state(state)
                     published = time.monotonic()
-                    if published - now > .05 and hasattr(self.backend, "node"):
+                    if published - now > 0.05 and hasattr(self.backend, "node"):
                         self.backend.node.get_logger().warning(
                             "Slow application observation/publication: "
                             f"source_unix={state.get('timestamp')}, "
-                            f"tick_s={tick_finished-now:.9f}, "
-                            f"state_s={state_finished-tick_finished:.9f}, "
-                            f"publish_s={published-state_finished:.9f}"
+                            f"tick_s={tick_finished - now:.9f}, "
+                            f"state_s={state_finished - tick_finished:.9f}, "
+                            f"publish_s={published - state_finished:.9f}"
                         )
                     next_publication = now + publication_period
             except Exception as error:
