@@ -107,6 +107,19 @@ class Board:
         ):
             raise ValueError("Corner does not agree with frozen geometry")
 
+    def check_reviewed(self, reference, observed):
+        """Reobserve every reviewed target; extra detections never extend the route."""
+        self.verify_geometry(reference)
+        self.verify_geometry(observed)
+        wanted = [t["index"] for t in reference["targets"]]
+        seen = [t["index"] for t in observed["targets"]]
+        if not wanted or len(set(wanted)) != len(wanted) or len(set(seen)) != len(seen):
+            raise ValueError("Missing or repeated reviewed corner identity")
+        missing = sorted(set(wanted) - set(seen))
+        if missing:
+            raise ValueError(f"已确认的特征点在执行前复核中缺失：{missing}，请重新预览")
+        return self.check(reference["reference"], observed["reference"])
+
     def freeze(self, frames):
         readings = [self.observe(frame.image) for frame in frames]
         if (

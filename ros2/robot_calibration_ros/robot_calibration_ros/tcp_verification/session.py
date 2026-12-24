@@ -54,6 +54,7 @@ class Job:
                 count=len(run.rows),
                 speed_l=run.speed_l,
                 acc_l=run.acc_l,
+                motion_completed=getattr(run, "report", {}).get("motion_completed", False) is True,
             )
             result["rows"] = measurements(run.rows.copy())
         return result

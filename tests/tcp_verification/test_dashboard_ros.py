@@ -129,6 +129,19 @@ def test_dashboard_ros_status_cancel_and_browser_loss(tmp_path):
             for _ in range(2):
                 page.wait_for_event("response", predicate=lambda r: r.url.endswith("/verify/state"))
             assert "心跳超时" in page.evaluate("getSelection().toString()")
+            # Render saved hardware outcomes only; the isolated server remains
+            # a rehearsal backend with hardware imports explicitly blocked.
+            saved = page.request.get(url + "/api/verify/state").json()
+            saved.update(
+                mode="hardware", status="failed", error="USB: No fresh USB frame before deadline"
+            )
+            saved["progress"].update(motion_completed=True, stop_confirmed=True)
+            page.route("**/api/verify/state", lambda route: route.fulfill(json=saved))
+            expect(page.locator("#status")).to_have_text("运动完成，后续检查失败")
+            expect(page.locator("#hint")).to_contain_text("整体验证尚未通过")
+            expect(page.locator("#execute")).to_be_disabled()
+            saved["progress"]["motion_completed"] = False
+            expect(page.locator("#status")).to_have_text("验证失败")
             assert not errors
             browser.close()
     finally:

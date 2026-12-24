@@ -225,14 +225,7 @@ def review(plan, expected, current, board):
         raise ValueError("Path mode changed after review")
     if reference.get("point_distance_mm", 0.0) != current["board"].get("point_distance_mm", 0.0):
         raise ValueError("Feature point distance changed after review")
-    board.check(reference["reference"], current["board"]["reference"])
-
-    def indices(view):
-        return [v["index"] for v in view["targets"]]
-
-    if indices(reference) != indices(current["board"]):
-        raise ValueError("Detected corner set changed; regenerate the plan")
-    board.verify_geometry(reference)
+    board.check_reviewed(reference, current["board"])
     if (
         route(
             reference,
@@ -390,6 +383,7 @@ class Run:
         self.freeze_faults = None
         self.started = False
         self.stop_lock = threading.Lock()
+        self.observer_lock = threading.Lock()
         self.stopped = threading.Event()
         self.abort = threading.Event()
         self.trigger_seen = threading.Event()
@@ -466,7 +460,8 @@ class Run:
             if not self.started:
                 return
             self.started = False
-            self.stopped.set()
+            with self.observer_lock:
+                self.stopped.set()
             self.report["stop_confirmed"] = False
             try:
                 with self.client.scoped() as c:
@@ -510,6 +505,31 @@ class Run:
 
     def monitor_state(self):
         return self.client.state()
+
+    def observation_failed(self, source, exc):
+        # A pending read may finish after stop has retired the observers.
+        # Serialize that boundary and retain the first failure, including its
+        # timing, instead of replacing it with a secondary USB timeout.
+        with self.observer_lock:
+            if self.stopped.is_set():
+                return False
+            if not self.fault:
+                self.fault = str(exc)
+                frame = self.overview
+                self.report["observation_failure"] = dict(
+                    source=source,
+                    error=self.fault,
+                    time_unix=time.time(),
+                    phase=self.phase,
+                    index=self.index,
+                    motion_completed=self.report.get("motion_completed", False),
+                    overview_sequence=frame.sequence if frame is not None else None,
+                    overview_age_s=time.monotonic() - frame.received_monotonic
+                    if frame is not None
+                    else None,
+                )
+            self.abort.set()
+            return True
 
     def watch(self):
         # Independent of a pending acknowledgement or a blocked camera consumer.
@@ -556,9 +576,8 @@ class Run:
                 if not self.position_only:
                     self.monitor_spring(self.spring.measure(frame.image)["compression_px"])
             except Exception as exc:
-                self.fault = str(exc)
-                self.abort.set()
-                self.stop()
+                if self.observation_failed("monitor", exc):
+                    self.stop()
                 return
 
     def observe_usb(self):
@@ -566,11 +585,13 @@ class Run:
         while not self.stopped.is_set():
             try:
                 frame = self.usb.read(after_sequence=seq, timeout_s=0.4, max_age_s=0.35)
-                self.overview = frame
+                with self.observer_lock:
+                    if self.stopped.is_set():
+                        return
+                    self.overview = frame
                 seq = frame.sequence
             except Exception as exc:
-                self.fault = f"USB: {exc}"
-                self.abort.set()
+                self.observation_failed("usb", RuntimeError(f"USB: {exc}"))
                 return
 
     def settled(self):
@@ -1038,6 +1059,10 @@ class Run:
             status="succeeded",
             timestamp_ms=actual["timestamp_ms"],
         )
+        # This is measured motion completion, separate from camera health,
+        # round validation and the subsequent stop/release outcome.
+        if self.round_number == self.rounds:
+            self.report["motion_completed"] = True
         return actual
 
     def run(self):
@@ -1072,11 +1097,13 @@ class Run:
         finally:
             self.report.update(status="stopping", phase=self.phase, index=self.index)
             self.stop()
-            self.stopped.set()
+            with self.observer_lock:
+                self.stopped.set()
             for thread in threads:
                 thread.join(timeout=4)
             if any(t.is_alive() for t in threads):
-                self.fault = "Observer cleanup not confirmed"
+                self.report["observer_cleanup_error"] = "Observer cleanup not confirmed"
+                self.fault = self.fault or self.report["observer_cleanup_error"]
             if self.fault:
                 self.report["monitor_error"] = self.fault
             ok = (

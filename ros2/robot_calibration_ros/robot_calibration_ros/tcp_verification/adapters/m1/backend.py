@@ -171,7 +171,7 @@ class M1Backend:
             )
 
     @contextmanager
-    def session(self, data, folder, job):
+    def session(self, data, folder, job, *, reviewed=None):
         # Reuse the continuous-path executor; there is no spring probing mode
         # in this dashboard. The signed distance belongs to the frozen geometry.
         args = SimpleNamespace(**data, version=None, position_only=True)
@@ -257,16 +257,27 @@ class M1Backend:
                 or field.binding(read()) != field.binding(devices)
             ):
                 raise RuntimeError("采集时控制器、起点或相机发生变化")
-            steps = route(view, origin["positions"], tool, position_only=True)
+            if reviewed is None:
+                steps = route(view, origin["positions"], tool, position_only=True)
+            else:
+                # Execution reobserves the board, but only the operator-reviewed
+                # geometry is sent for controller preflight. Newly visible IDs
+                # must not silently add visits or change the return primitive.
+                board.check_reviewed(reviewed["board"], view)
+                steps = reviewed["steps"]
             path_limits = info.get(
                 "native_curve_limits" if args.path_mode == "rounded" else "linear_path_limits"
             )
             ratios = None
             if not issues:
                 try:
-                    ratios = preview_visit_path(client, origin, steps, path_limits).get(
-                        "planned_ratios"
-                    )
+                    ratios = preview_visit_path(
+                        client,
+                        origin,
+                        steps,
+                        path_limits,
+                        reviewed.get("planned_ratios") if reviewed is not None else None,
+                    ).get("planned_ratios")
                 except (ValueError, RuntimeError) as exc:
                     issues.append(f"路径预检未通过：{exc}")
                 else:
@@ -327,6 +338,10 @@ class M1Backend:
                     if p.suffix in (".jpg", ".png")
                 },
             )
+            if reviewed is not None:
+                # The board is the fresh observation; steps refer to the sealed
+                # review, not a new route reconstructed from that observation.
+                plan["reviewed_plan_sha256"] = digest(reviewed)
             field.plan_files(folder, plan, frames)
             yield (
                 Preview(plan, folder, limits, acceleration_limits),
@@ -352,7 +367,8 @@ class M1Backend:
     def execute(self, data, preview, job):
         folder = self.directory()
         job.progress(run=folder.name, phase="preflight")
-        with self.session(data, folder, job) as (
+        sealed = json.loads((preview.folder / "plan.json").read_text())
+        with self.session(data, folder, job, reviewed=sealed) as (
             current,
             board,
             client,
@@ -363,7 +379,6 @@ class M1Backend:
             marker,
             args,
         ):
-            sealed = json.loads((preview.folder / "plan.json").read_text())
             review(sealed, job.sha, current.plan, board)
             if sealed.get("source_files") != current.plan["source_files"]:
                 raise ValueError("配置或标定文件在预览后改变，请重新预览")

@@ -252,8 +252,11 @@ function render() {
   setText('reviewText',sim?'已核对演练路线、距离、速度和加速度':'已核对路线、距离、速度、加速度和现场全程间隙');
   setText('active',sim?'合成板面 · 不连接机器人和相机':active?
     '已启用 '+active.manifest.setup_id+' · '+active.manifest.version.slice(0,12):'请先在标定中心启用参数版本');
-  setText('status',!connected?'节点连接中断':sim&&s.status==='executing'?'演练进行中':titles[s.status]);
+  const finishedMotionFailure=!sim && ['failed','interrupted'].includes(s.status) && pr.motion_completed;
+  setText('status',!connected?'节点连接中断':finishedMotionFailure?'运动完成，后续检查失败':
+    sim&&s.status==='executing'?'演练进行中':titles[s.status]);
   setText('hint',sim?'演练仅展示访问顺序，时长不代表实际节拍。':
+    finishedMotionFailure?'全部点位和返回已有运动反馈；整体验证尚未通过，请检查下方错误及停止状态。':
     s.status==='completed'?'已到达设定距离并完成抬升、返回、停止与释放':
     '预检图像在执行前冻结，运行中请保持板面固定。');
   const caps=Object.values(p?.limits||{});
