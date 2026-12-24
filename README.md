@@ -30,7 +30,8 @@ flowchart TB
   [离线示例](examples/calibration/README.md) · [平面拟合命令](docs/guides/calibration.md)
 - `robot_calibration_ros`：示教、同步采图、对针、工作平面和机器人扫描。
   [相机与手眼](docs/guides/ros-calibration.md) · [SCARA](docs/guides/scara.md) ·
-  [平面节点](docs/guides/plane-calibration.md) · [重建](docs/guides/reconstruction-service.md)
+  [平面节点](docs/guides/plane-calibration.md) · [重建](docs/guides/reconstruction-service.md) ·
+  [TCP 特征点验证](docs/guides/tcp-verification.md)
 - `industry_cv_interfaces` 由本仓库维护，保留已有 ROS 服务类型，避免改变 DDS 协议。
   相机驱动和 `RosImageSource` 仍由 `industry_cv_ros` 提供。
 

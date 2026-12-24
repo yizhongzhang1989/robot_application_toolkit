@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TCP 特征点验证</title>
+<script type="importmap">{"imports":{"three":"/calibration-assets/vendor/three.module.js","three/addons/":"/calibration-assets/vendor/addons/","three/examples/jsm/":"/calibration-assets/vendor/addons/"}}</script>
+<link href="/verify.css" rel="stylesheet"><script src="/verify.js" defer></script>
+</head>
+<body>
+<header><div class="mark" aria-hidden="true">⌖</div><h1>TCP 特征点验证</h1>
+<span id="station"></span><div class="spacer"></div><span id="mode" class="pill">连接中</span>
+<button id="stop"><i></i>停止</button></header>
+<main>
+<aside>
+<fieldset id="settings" disabled>
+<section><h2>标定与设备 <small id="online"></small></h2><div id="bindings"></div>
+<p id="active"></p><p id="binding-note"></p></section>
+<section>
+<h2>特征点距离 <small>mm</small></h2>
+<label for="point-distance">TCP 相对特征点的 Z 距离</label>
+<input id="point-distance" type="number" step="any" value="0" required aria-describedby="explain">
+<p id="explain">沿机器人基座 Z 方向：正数在特征点上方，0 到特征点，负数在下方。</p>
+</section>
+<section><h2>阶段速度与加速度 <small>%</small></h2>
+<div id="speeds"></div>
+<p id="speedNote">SpeedL / AccL 分别可设 1–100%，执行前逐段核对。</p>
+<button id="inspect-rates" type="button" hidden>读取控制器速度与加速度范围</button>
+<p id="rate-source" role="status"></p>
+</section>
+</fieldset>
+<section class="actions">
+<button id="preview" disabled>识别特征点并预览</button>
+<label id="review"><input id="confirmed" type="checkbox" disabled><span id="reviewText">已核对路线、速度和现场全程间隙</span></label>
+<button id="execute" disabled>使能并执行验证</button>
+</section>
+</aside>
+<article>
+<div class="topline"><div><h2 id="status" role="status">正在读取节点状态</h2><p id="hint"></p></div>
+<div class="count"><strong id="done">0</strong><span id="total"> / 0 点</span></div></div>
+<progress max="1" value="0"></progress>
+<div id="error" role="alert" hidden></div>
+<section id="recovery" hidden>
+<h2>上次验证中断 <small id="release"></small></h2>
+<p id="last-run"></p>
+<label><input type="checkbox" id="stop-reviewed">我已核对上次停点、控制权和现场工作区</label>
+<button id="acknowledge" disabled>核实停止并解除中断</button>
+</section>
+<div class="visuals">
+<div class="visual">
+<nav><strong>3D · 机器人</strong><div class="spacer"></div><button id="reset">复位视角</button></nav>
+<div id="world"><canvas id="robot-3d"></canvas><span id="tip"></span></div>
+<div class="caption" id="model-status">等待机器人反馈</div>
+</div>
+<div class="visual">
+<nav><strong>2D · 图像</strong><div class="spacer"></div><select id="image-source" aria-label="预览相机与图像"><option value="route">访问路线</option></select></nav>
+<div id="scene"><canvas id="route-canvas" hidden></canvas><img id="frame" hidden alt="相机画面"><div id="empty"><b>⌖</b>
+<strong>等待预览</strong><p>核对左侧设备和速度，生成本次特征点路线。</p></div></div>
+<div class="caption"><span id="image-status"></span><small id="quality"></small></div>
+</div>
+</div>
+<div class="caption"><span id="phase">未开始</span><span id="source"></span></div>
+<section class="result"><h2>逐点记录 <a id="csv" href="/corners.csv" download="corners.csv" hidden>导出坐标 CSV ↓</a></h2>
+<p id="meaning"></p>
+<div class="table"><table><thead><tr><th>顺序</th><th>原生 ID</th><th>X · mm</th><th>Y · mm</th><th>特征点 Z · mm</th><th>目标 Z · mm</th><th>ΔX</th><th>ΔY</th><th>ΔZ</th></tr></thead>
+<tbody id="points"></tbody></table></div></section>
+</article>
+</main></body></html>

@@ -1,0 +1,117 @@
+# TCP 特征点验证
+
+`robot_calibration_ros.tcp_verification` 是完成系统标定后使用的通用验证科目，
+包含独立 ROS node、3D/2D dashboard、视觉特征冻结、路线预览、执行进度与结果。
+实现和网页不依赖任何具体工位包；标定、设备绑定和结果目录由调用方提供。
+
+## 独立启动
+
+安装本库的标定依赖并构建 `robot_calibration_ros` 后：
+
+```bash
+source install/setup.bash
+ros2 launch robot_calibration_ros tcp_verification.launch.py mode:=sim
+# 也可直接运行已安装的入口
+tcp_verification_node --mode sim --station-id robot_lab --dashboard-port 8101
+```
+
+默认 `http://127.0.0.1:8101/`，ROS 接口为
+`/<station_id>/tcp_verification/state`（4 Hz JSON）与
+`/<station_id>/tcp_verification/cancel`（Trigger）。
+演练只生成合成几何和进度，结果为 `rehearsed`，不会连接机器人或证明物理接触。
+打开页面、切换设备和预览不会自动使能或执行。
+
+3D 复用标定页面的 Three.js/URDF 查看器资源。可复用已安装的 Piper/Nero 查看器包，
+或在演练命令传入 `--viewer-assets` 指定已有 vendor 目录；硬件模式通过 `assets`
+配置该目录。资源由提供方维护，工具库不复制控制器源码。缺少资源不会阻止只读参数页面，
+但 3D 区域会显示加载错误。
+
+硬件模式必须提供配置文件：
+
+```bash
+tcp_verification_node --mode hardware --config verification.json
+# launch 的等价参数为 mode:=hardware config:=...，可通过 python:=... 选择视觉环境。
+```
+
+配置示例（路径相对该 JSON；现场文件不提交到工具库）：
+
+```json
+{
+  "schema_version": 1,
+  "station_id": "robot_lab",
+  "adapter": "m1pro",
+  "data_dir": "runs",
+  "calibration_dir": "calibration",
+  "tcp_catalog": "tcp.json",
+  "bindings_file": "controllers.json",
+  "camera_toolkit_root": "camera_calibration_toolkit",
+  "defaults": {
+    "robot": "robot", "camera": "camera", "wrist": "monitor",
+    "tool": "tool", "setup": "setup_1"
+  },
+  "overview": {"device": 0}
+}
+```
+
+`controllers.json` 为
+`{"station_id":"robot_lab","mode":"hardware","controllers":{"robot":"/robot"}}`。
+兼容旧的 `m1_point_controllers` 键；设备声明本身不能替代显式绑定。
+配置 `ROS_DOMAIN_ID` 和 `ROS_LOCALHOST_ONLY=1` 后使用既有设备服务，节点不管理其生命周期。
+
+`calibration_dir` 使用 `robot_runtime_common.calibration_catalog.CalibrationCatalog` 的
+不可变版本与 `active.json`；`tcp_catalog` 使用 `TcpCatalog` 的已登记工具与标定来源。
+目录、schema 和摘要算法保持原格式。`assets` 可按机器人 ID 配置 `model`、
+`model_file`、`vendor`、`dashboard`，也可使用设备提供的 ROS 模型。
+
+## 操作与结果
+
+选择机器人、定位相机、监视相机、工具和安装批次。TCP 相对特征点的距离以 mm 表示，
+沿机器人基座 Z：正值在上方，零到点，负值在下方。工具可以是刚性的；页面没有吸嘴探测模式。
+四阶段（转移、接近、抬升、返回）的速度和加速度均可请求 1–100%，控制器预检决定可执行性。
+控制器能力、请求值和实际反馈分开显示，不用请求值填补缺失反馈。
+
+预览先冻结相机特征及其原始高度，再生成目标高度、CSV 和完整路线。确认后执行；
+修改配置、标定版本、模型、起点、设备身份或路线会使预览失效。执行中持续检查绑定、
+页面心跳和设备状态。停止不等待视觉处理；异常保持并确认停止与释放，中断记录需核对后重建预览。
+结果保留原始特征位置、目标位置、测量位置、逐段实际反馈和末段证据。
+位置到位记录不等同于力传感或物理接触测量。
+
+## 机器人适配边界
+
+共用 `geometry.cartesian_route` 输入基座位置、完整 xyzw 四元数和视觉特征，
+输出恒姿态笛卡尔段，不假定关节数量。SDK、逆解、可达性和厂商发令属于外部控制器。
+当前随包提供 **M1 Pro** 执行适配器，依赖外部 `dobot_control`；不复制其 SDK/运动学实现。
+该适配器仍保留 M1 的恒偏航、板倾角、法兰模型、回程同支逆解、原生 MovL 及反馈语义，
+并需要定位相机、监视相机和 USB 总览图。其他机器人尚未提供此科目的硬件执行适配。
+
+其他驱动通过 Python entry point 组 `robot_calibration_ros.tcp_verification` 注册适配器，
+配置 `adapter` 选择名称。工厂接收 `FileSource`，实现 `backend.Backend`：
+
+| 接口 | 必须提供的语义 |
+| --- | --- |
+| `active` / `viewer` / `inspect_rates` | 只读标定版本、动态设备/图像/模型、真实控制器能力 |
+| `preview(data, job)` | 无运动的 `Preview`，校验标定、起点、设备身份、完整路径、工具与实际控制器范围 |
+| `execute(data, preview, job)` | 重新核对封存预览，独占执行、逐段检查、停止保持与释放；不能将演练作为硬件成功 |
+| `acknowledge(data, sha, job)` | 核对中断记录和实际停止释放，仅确认记录，不隐式重启运动 |
+
+`job.check()` 必须覆盖预检与执行，`job.attach(run)` 将取消连接到执行器的 `abort`。
+执行器需暴露 `phase/index/rows/speed_l/acc_l`；行记录提供 `index/nominal_m/measured_tcp_m`。
+硬件完成结果必须包含匹配的 `plan_sha256`、`status=completed`、`position_verified=true`、
+完整 `completed` 记录以及 `stop_confirmed=true`。不支持的适配器直接拒绝，不回退演练。
+新适配器需自行完成控制权、互锁、终止、恢复、实际单位和实机验收。
+
+旧工位入口可以传入自定义 source，解析本站依赖清单、USB 环境变量和模型资源；
+本站仅保留这些配置职责。旧 CLI 使用相同适配器库、相同锁标识与中断文件，防止双入口并发。
+
+## 软件验证
+
+`tests/tcp_verification` 覆盖通用几何、配置/绑定拒绝、独立依赖边界、阶段倍率、
+M1 反馈和 UI 状态。浏览器测试需已构建并 source ROS，选择空闲隔离域：
+
+```bash
+ROS_DOMAIN_ID=208 ROS_LOCALHOST_ONLY=1 ROBOT_TEST_ROS=1 ROBOT_TEST_BROWSER=1 \
+  python -m pytest tests/tcp_verification/test_dashboard_ros.py -q
+```
+
+该测试主动屏蔽 `station_runtime`、本站包和 `dobot_control`，验证安装后的通用节点
+可独立提供页面、ROS 状态、取消与断线停止。M1 发令回归使用隔离模拟固件，不能作为实机验收。
