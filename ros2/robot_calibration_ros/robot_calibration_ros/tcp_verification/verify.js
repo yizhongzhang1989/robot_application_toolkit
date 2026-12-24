@@ -133,6 +133,7 @@ function controls(s) {
     l.append(label,field); $('bindings').append(l);
   }
   $('point-distance').value=s.config.point_distance_mm;
+  $('path-mode').value=s.config.path_mode || 'straight';
   for (const [k,label] of Object.entries(s.phases)) {
     const row=document.createElement('div');
     row.className='row'; row.id='row-'+k;
@@ -193,7 +194,7 @@ function renderRates(chosen,device,running) {
   setText('rate-source',message);
 }
 function config() {
-  const data={point_distance_mm:$('point-distance').valueAsNumber,speeds:{},accelerations:{}};
+  const data={point_distance_mm:$('point-distance').valueAsNumber,path_mode:$('path-mode').value,speeds:{},accelerations:{}};
   for (const k of Object.keys(bindings)) data[k]=$(k).value.trim();
   for (const k of Object.keys(state.phases)){
     data.speeds[k]=$('speed-'+k).valueAsNumber;

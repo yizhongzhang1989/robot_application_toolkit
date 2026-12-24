@@ -30,7 +30,8 @@ export function start(read,setText){
       drawn=key;scene.disposeModel(path);path.clear();
       if(show){
         const points=s.preview.points.map(p=>new T.Vector3(...p.target_xyz).multiplyScalar(.001));
-        path.add(new T.Line(new T.BufferGeometry().setFromPoints(points),
+        const route=(s.preview.path_m || []).map(p=>new T.Vector3(...p));
+        path.add(new T.Line(new T.BufferGeometry().setFromPoints(route),
           new T.LineBasicMaterial({color:0x48b8d4})));
         path.add(new T.Points(new T.BufferGeometry().setFromPoints(points),
           new T.PointsMaterial({color:0x84ebdb,size:.005})));

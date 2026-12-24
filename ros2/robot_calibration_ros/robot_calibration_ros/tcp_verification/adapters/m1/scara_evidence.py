@@ -279,7 +279,7 @@ def waypoint(sample, step, tool, previous_ms):
     return actual
 
 
-def path_receipt(receipt, server, used):
+def path_receipt(receipt, server, used, *, kind="line_path"):
     mid = receipt.get("motion_id")
     task = receipt.get("motion") or {}
     if (
@@ -289,7 +289,7 @@ def path_receipt(receipt, server, used):
         or not mid
         or mid in used
         or task.get("id") != mid
-        or task.get("kind") != "line_path"
+        or task.get("kind") != kind
     ):
         raise RuntimeError(f"Invalid or repeated path admission: {receipt.get('error')}")
     return mid

@@ -41,9 +41,14 @@ class Rehearsal:
             visit_speeds=data["speeds"],
             visit_accelerations=data["accelerations"],
             point_distance_mm=data["point_distance_mm"],
+            path_mode=data["path_mode"],
             targets=[dict(index=i, point_m=p) for i, p in enumerate(xyz)],
         )
-        steps = cartesian_route(view, home, orientation)
+        from .rounded import rounded_route
+
+        steps = (rounded_route if data["path_mode"] == "rounded" else cartesian_route)(
+            view, home, orientation
+        )
         plan = dict(
             mode="sim",
             start_tcp_m=home,

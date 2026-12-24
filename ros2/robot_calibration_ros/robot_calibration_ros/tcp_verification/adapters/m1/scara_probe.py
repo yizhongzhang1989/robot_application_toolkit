@@ -44,6 +44,16 @@ from .scara_evidence import (
 
 def validate_visit_steps(start, steps):
     """Use the installed controller planner with exact optional per-leg AccL."""
+    if any("cp" in step for step in steps):
+        from dobot_control import curved
+
+        from .curve_request import segments_for
+
+        frozen_start = model.checked(steps[0]["path_start_positions"])
+        if not model.near(start, frozen_start, model.REST_RANGE):
+            raise ValueError("机器人位置已离开冻结的曲线起点")
+        curved.plan(frozen_start, segments_for(steps), wide.MODEL_WORKSPACE)
+        return
     previous = start
     for number, step in enumerate(steps, 1):
         try:
@@ -61,6 +71,10 @@ def validate_visit_steps(start, steps):
 
 def preview_visit_path(client, state, steps, limits=None, expected_ratios=None):
     """Ask the bound controller to review the exact request, without starting motion."""
+    if any("cp" in step for step in steps):
+        from .curve_request import preview
+
+        return preview(client, state, steps, limits, expected_ratios)
     lines = []
     for step in steps:
         speed = step["speed"]
@@ -207,6 +221,8 @@ def review(plan, expected, current, board):
     if not model.near(plan["start"], current["start"], model.REST_RANGE):
         raise ValueError("Robot moved after review")
     reference = plan["board"]
+    if reference.get("path_mode", "straight") != current["board"].get("path_mode", "straight"):
+        raise ValueError("Path mode changed after review")
     if reference.get("point_distance_mm", 0.0) != current["board"].get("point_distance_mm", 0.0):
         raise ValueError("Feature point distance changed after review")
     board.check(reference["reference"], current["board"]["reference"])
@@ -889,6 +905,7 @@ class Run:
     def follow(self):
         """Hand over the sealed route once. No mid-run perception or point dwell."""
         steps = self.plan["steps"]
+        rounded = self.plan["board"].get("path_mode", "straight") == "rounded"
         s = self.state()
         preflight = preview_path if self.strict_rates else preview_visit_path
         review = preflight(
@@ -913,9 +930,14 @@ class Run:
             start_timestamp_ms=s["timestamp_ms"],
         )
         self.guard()
-        receipt = self.client.submit_lines(review)
+        receipt = (self.client.submit_curves if rounded else self.client.submit_lines)(review)
         self.event("admission", receipt=receipt)
-        mid = path_receipt(receipt, self.plan["server"], self.motion_ids)
+        mid = path_receipt(
+            receipt,
+            self.plan["server"],
+            self.motion_ids,
+            kind="curve_path" if rounded else "line_path",
+        )
         self.motion_ids.add(mid)
         self.report["motion_id"] = mid
         self.report["segments"] = len(steps)
@@ -923,7 +945,7 @@ class Run:
         previous_ms = max(self.last_waypoint_ms, s["timestamp_ms"])
         while True:
             self.guard()
-            reply = self.client.pulse_lines(mid, cursor)
+            reply = (self.client.pulse_curves if rounded else self.client.pulse_lines)(mid, cursor)
             if reply["id"] != mid or reply["status"] not in ("running", "succeeded"):
                 raise RuntimeError(f"Path stopped: {reply.get('error')}")
             for sample in reply["completed"]:
@@ -931,7 +953,12 @@ class Run:
                     raise RuntimeError("Unexpected extra path waypoint")
                 step = steps[cursor]
                 self.index, self.phase = step["index"], step["phase"]
-                actual = waypoint(sample, step, self.tool, previous_ms)
+                if rounded:
+                    from .curve_request import waypoint as curve_waypoint
+
+                    actual = curve_waypoint(sample, step, self.tool, previous_ms)
+                else:
+                    actual = waypoint(sample, step, self.tool, previous_ms)
                 self.event(
                     "waypoint",
                     motion_id=mid,

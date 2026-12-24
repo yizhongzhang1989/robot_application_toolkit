@@ -71,6 +71,14 @@ class System final : public hardware_interface::SystemInterface {
   rclcpp::TimerBase::SharedPtr timer_;
   rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr parameters_callback_;
 
+  void validate_parameter_array(const py::dict & spec, const Vector & values) const {
+    const bool bounded = spec.contains("max_length");
+    const auto count = bounded ? spec["max_length"].cast<size_t>() : info_.joints.size();
+    if (!count || count > 65536 || (bounded ? values.size() > count : values.size() != count) ||
+        std::any_of(values.begin(), values.end(), [](double v) { return !std::isfinite(v); }))
+      throw std::invalid_argument("Runtime array length or finite-value constraint violated");
+  }
+
   void declare_parameters() {
     py::gil_scoped_acquire gil;
     if (!py::hasattr(backend_, "parameter_schema")) return;
@@ -79,10 +87,12 @@ class System final : public hardware_interface::SystemInterface {
       const auto name = item.first.cast<std::string>();
       const auto spec = item.second.cast<py::dict>();
       const auto values = spec["value"].cast<Vector>();
-      if (values.size() != info_.joints.size()) throw std::invalid_argument("Parameter joint count mismatch");
+      validate_parameter_array(spec, values);
       rcl_interfaces::msg::ParameterDescriptor descriptor;
-      descriptor.description = name + " in " + spec["unit"].cast<std::string>() + ", joint_names order";
-      descriptor.additional_constraints = "One finite value per joint; adapter validates the entire batch";
+      descriptor.description = name + " in " + spec["unit"].cast<std::string>();
+      descriptor.additional_constraints = spec.contains("max_length")
+        ? "Bounded finite array; adapter validates the complete signed payload"
+        : "One finite value per joint in joint_names order; adapter validates the entire batch";
       rcl_interfaces::msg::FloatingPointRange range;
       range.from_value = spec["minimum"].cast<double>();
       range.to_value = spec["maximum"].cast<double>();
@@ -109,9 +119,7 @@ class System final : public hardware_interface::SystemInterface {
             if (!schema.contains(name.c_str()) || changes.contains(name.c_str()))
               throw std::invalid_argument("Unsupported or duplicate runtime parameter: " + name);
             const auto values = parameter.as_double_array();
-            if (values.size() != info_.joints.size() ||
-                std::any_of(values.begin(), values.end(), [](double v) { return !std::isfinite(v); }))
-              throw std::invalid_argument("Expected one finite double per joint");
+            validate_parameter_array(schema[name.c_str()].cast<py::dict>(), values);
             changes[name.c_str()] = values;
           }
           // Adapter must validate the complete batch before changing a profile;

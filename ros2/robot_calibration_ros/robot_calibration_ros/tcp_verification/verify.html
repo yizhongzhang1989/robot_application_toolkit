@@ -21,6 +21,11 @@
 <input id="point-distance" type="number" step="any" value="0" required aria-describedby="explain">
 <p id="explain">沿机器人基座 Z 方向：正数在特征点上方，0 到特征点，负数在下方。</p>
 </section>
+<section><h2>点间路径</h2>
+<label for="path-mode">移动方式</label>
+<select id="path-mode"><option value="straight">三段直线</option><option value="rounded">连续曲线</option></select>
+<p>连续曲线保留靠近特征点的下半程竖直运动，上半程以相切圆弧转移，并达到原抬升高度。到点换向，无定时停留。</p>
+</section>
 <section><h2>阶段速度与加速度 <small>%</small></h2>
 <div id="speeds"></div>
 <p id="speedNote">SpeedL / AccL 分别可设 1–100%，执行前逐段核对。</p>

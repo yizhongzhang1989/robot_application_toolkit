@@ -65,12 +65,16 @@ class VerificationRun(Run):
         observed = (motion or {}).get("measured_speeds") or {}
         native = (
             observed.get("source") == "30004"
-            and observed.get("override_seen") is True
+            and (observed.get("override_seen") is True or observed.get("override_seen") == [100])
             and type(observed.get("samples")) is int
             and observed["samples"] > 0
         )
         for name in ("speed_l", "acc_l"):
             value = observed.get(name)
+            if isinstance(value, list):
+                # Native curves keep every observed ratio. Show a scalar only
+                # when the measured geometry window is unambiguous.
+                value = value[0] if len(value) == 1 else None
             setattr(
                 self, name, value if native and type(value) is int and 1 <= value <= 100 else None
             )
@@ -236,6 +240,9 @@ class M1Backend:
             view["visit_speeds"] = args.speeds
             view["visit_accelerations"] = args.accelerations
             view["point_distance_mm"] = args.point_distance_mm
+            view["path_mode"] = args.path_mode
+            if args.path_mode == "rounded" and "native_curve_path" not in info["capabilities"]:
+                issues.append("当前已加载控制器不支持连续圆弧路径")
             for f in frames:
                 field.save_image(folder / f"top-{f.sequence}.png", f.image)
             wf = field.sample(wrist)[0]
@@ -251,7 +258,9 @@ class M1Backend:
             ):
                 raise RuntimeError("采集时控制器、起点或相机发生变化")
             steps = route(view, origin["positions"], tool, position_only=True)
-            path_limits = info.get("linear_path_limits")
+            path_limits = info.get(
+                "native_curve_limits" if args.path_mode == "rounded" else "linear_path_limits"
+            )
             ratios = None
             if not issues:
                 try:

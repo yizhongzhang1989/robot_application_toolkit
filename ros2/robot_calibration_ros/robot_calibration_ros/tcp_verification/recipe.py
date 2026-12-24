@@ -20,6 +20,7 @@ DEFAULTS = dict(
     tool="tool",
     setup="setup_1",
     point_distance_mm=0.0,
+    path_mode="straight",
     speeds={k: v[1] for k, v in PHASES.items()},
     accelerations=DEFAULT_ACCELERATIONS.copy(),
 )
@@ -55,16 +56,21 @@ def point_distance(value):
 
 
 def recipe(data):
+    if isinstance(data, dict) and "path_mode" not in data:
+        data = dict(data, path_mode="straight")
     if isinstance(data, dict) and "accelerations" not in data:
         data = dict(data, accelerations=DEFAULT_ACCELERATIONS.copy())
     if not isinstance(data, dict) or data.keys() != DEFAULTS.keys():
         raise ValueError("请核对设备、特征点距离及阶段速度和加速度")
+    if data["path_mode"] not in ("straight", "rounded"):
+        raise ValueError("请选择三段直线或连续曲线")
     result = {k: identifier(data[k]) for k in ("robot", "camera", "wrist", "tool")}
     if len({result[k] for k in ("robot", "camera", "wrist")}) != 3:
         raise ValueError("机器人和两台相机的标识必须不同")
     return dict(
         result,
         setup=setup_name(data["setup"]),
+        path_mode=data["path_mode"],
         point_distance_mm=point_distance(data["point_distance_mm"]),
         speeds=validate_speeds(data["speeds"]),
         accelerations=validate_accelerations(data["accelerations"]),
@@ -124,7 +130,17 @@ class Preview:
             for s in p["steps"]
             if s["phase"] in ("position", "probe_limit")
         ]
+        mode = p["board"].get("path_mode", "straight")
+        start = p["start_tcp_m"]
+        if mode == "rounded":
+            from .rounded import sampled_route
+
+            path = sampled_route(start, p["steps"])
+        else:
+            path = [start] + [s["tcp_m"] for s in p["steps"]]
         return dict(
+            path_mode=mode,
+            path_m=path,
             points=rows,
             point_distance_mm=p["board"].get("point_distance_mm", 0.0),
             legs=len(p["steps"]),

@@ -64,6 +64,8 @@ def test_dashboard_ros_status_cancel_and_browser_loss(tmp_path):
             expect(page.locator("#model-status")).to_contain_text("演练 · 合成基座坐标")
             expect(page.locator('input[name="task"]')).to_have_count(0)
             expect(page.locator("#row-probe")).to_have_count(0)
+            expect(page.locator("#path-mode")).to_have_value("straight")
+            page.select_option("#path-mode", "rounded")
             page.fill("#point-distance", "2")
             for stage in ("traverse", "approach", "lift", "return"):
                 page.fill("#speed-" + stage, "100")
@@ -80,6 +82,10 @@ def test_dashboard_ros_status_cancel_and_browser_loss(tmp_path):
             assert float(cells.nth(5).inner_text()) - float(cells.nth(4).inner_text()) == -0.5
             page.reload()
             expect(page.locator("#point-distance")).to_have_value("-0.5")
+            expect(page.locator("#path-mode")).to_have_value("rounded")
+            page.select_option("#path-mode", "straight")
+            expect(page.locator("#confirmed")).to_be_disabled()
+            page.select_option("#path-mode", "rounded")
             page.fill("#speed-lift", "61")
             expect(page.locator("#confirmed")).to_be_disabled()
             page.click("#preview")

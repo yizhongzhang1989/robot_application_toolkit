@@ -89,13 +89,26 @@ def route(board, start, tool, *, position_only=False, line_speed=None, line_acce
         raise ValueError("Initial transfer height must be above every offset target")
     if position_only and speeds is not None and accelerations is not None:
         from ...geometry import cartesian_route
+        from ...rounded import rounded_route
 
-        steps = cartesian_route(board, home, model.fk(start)["orientation"])
+        rounded = board.get("path_mode", "straight") == "rounded"
+        steps = (rounded_route if rounded else cartesian_route)(
+            board, home, model.fk(start)["orientation"]
+        )
         previous = start
         for step in steps:
             pose = model.pose(*(np.asarray(step["tcp_m"]) - offset).tolist(), yaw)
             goal = model.ik(pose, previous)
-            line = linear.plan(previous, goal, wide.MODEL_WORKSPACE)
+            if step.get("interpolation") == "Arc":
+                from dobot_control import curved
+
+                via = model.ik(
+                    model.pose(*(np.asarray(step["via_m"]) - offset).tolist(), yaw), previous
+                )
+                step["via_positions"] = via
+                line = curved.arc_plan(previous, via, goal, wide.MODEL_WORKSPACE)
+            else:
+                line = linear.plan(previous, goal, wide.MODEL_WORKSPACE)
             if (
                 abs(line.end[3] - yaw) > 1e-6
                 or math.dist(tip_position(goal, tool), step["tcp_m"]) > 1e-7
@@ -106,6 +119,8 @@ def route(board, start, tool, *, position_only=False, line_speed=None, line_acce
             previous = goal
         if not model.near(previous, start, [1e-7] * 4):
             raise ValueError("Return would change elbow or wrist revolution")
+        if rounded:
+            steps[0]["path_start_positions"] = list(start)
         return steps
     # Short deterministic visits; ties use the toolkit's immutable corner index.
     remaining = targets.copy()
