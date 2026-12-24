@@ -26,8 +26,15 @@ def identity(state):
 
 
 def require_idle(state, *, released):
+    """Check M1 availability; released=None observes either shared drive state.
+
+    True still proves a completed release, and False requires an armed drive.
+    The manager's armed/claimed flags are not ownership by a particular client.
+    """
     from dobot_control.wide import setup_issue
 
+    if released is not None and type(released) is not bool:
+        raise ValueError("released must be True, False or None")
     graph = state["ros2_control"]
     if (
         state["backend"] != "hardware"
@@ -57,8 +64,9 @@ def require_idle(state, *, released):
             )
         )
         or graph["stopping"]
-        or (released and (graph["armed"] or graph["claimed"]))
-        or (not released and (not state["command_ready"] or not graph["armed"]))
+        or (released is True and (graph["armed"] or graph["claimed"]))
+        or (released is False and (not state["command_ready"] or not graph["armed"]))
+        or (released is None and graph["armed"] and not state["command_ready"])
         or state["frames"]["tcp"]["active"] != "flange"
     ):
         raise RuntimeError("请确认原控制器已上电、空闲、法兰工具有效，已退出拖动且无其他操作")
