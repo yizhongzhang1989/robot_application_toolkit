@@ -6,7 +6,6 @@ const rail = $('control-body');
 const section = id => template.querySelector('#'+id);
 const equipment = section('equipment');
 for (const id of ['robot','camera','setup-id']) equipment.append($(id).closest('label'));
-document.body.append($('pattern-picker'));
 document.querySelector('.displays').append(section('task-data'));
 section('optics-controls').append(...rail.querySelectorAll(':scope > .task'));
 rail.append(template);

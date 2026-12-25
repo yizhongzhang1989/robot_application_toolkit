@@ -139,6 +139,8 @@ def stationary(reader):
 
 def plan_files(folder, plan, frames):
     board = plan["board"]
+    if board.get("pattern"):
+        atomic_json(folder / "pattern.json", board["pattern"])
     ids = [s["index"] for s in plan["steps"] if s["phase"] in ("position", "probe_limit")]
     targets = {p["index"]: p for p in board["targets"]}
     frame = next(f for f in frames if f.sequence == board["reference_sequence"])

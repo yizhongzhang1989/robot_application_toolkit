@@ -23,6 +23,8 @@ _IMPORT_LOCK = threading.RLock()
 
 
 def _toolkit(root):
+    from .pattern_contract import core_digest
+
     root = Path(root).resolve()
     entry = root / "core" / "__init__.py"
     if not entry.is_file():
@@ -36,7 +38,11 @@ def _toolkit(root):
             module = importlib.util.module_from_spec(spec)
             sys.modules[name] = module
             try:
+                source = core_digest(root)
                 spec.loader.exec_module(module)
+                if core_digest(root) != source:
+                    raise ValueError("标定板工具库在加载期间改变，请重启空闲节点")
+                module._robot_loaded_core_sha256 = source
             except BaseException:
                 for key in list(sys.modules):
                     if key == name or key.startswith(name + "."):
@@ -77,36 +83,29 @@ class CameraCalibration:
 
     @classmethod
     def preview_pattern(cls, toolkit_root, config):
-        """Render a bounded preview with the same native pattern used for capture."""
+        """Run the native renderer with generic process, memory and image limits."""
+        from .pattern_render import render
+
+        return render(toolkit_root, config)
+
+    @classmethod
+    def validated_pattern(cls, toolkit_root, config):
+        from .pattern_contract import validated_config
+
         definitions = cls.pattern_configurations(toolkit_root)
-        spec = definitions[config["pattern_id"]]
-        params = config["parameters"]
-        for field in spec["parameters"]:
-            value = params[field["name"]]
-            if field["type"] in ("float", "integer"):
-                if (
-                    type(value) not in (int, float)
-                    or (field["type"] == "integer" and type(value) is not int)
-                    or not field.get("min", -np.inf) <= value <= field.get("max", np.inf)
-                ):
-                    raise ValueError(f"Invalid {field['name']}")
-            if field["type"] == "boolean" and type(value) is not bool:
-                raise ValueError(f"Invalid {field['name']}")
-            if field.get("options") and value not in [o["value"] for o in field["options"]]:
-                raise ValueError(f"Invalid {field['name']}")
-        # Grid spacing is expressed in metres, not in pixels. Limit the canvas
-        # before allocating it, including the optional symmetric boundary.
-        pixels = 48
-        if config["pattern_id"] == "grid_board":
-            ratio = params["marker_spacing"] / params["marker_size"]
-            if (max(params["width"], params["height"]) + 1) * pixels * (1 + ratio) > 2400:
-                raise ValueError("标记间距相对尺寸过大，无法生成预览")
-        model = cls(toolkit_root, config)
-        image = model.pattern.generate_pattern_image(pixel_per_square=pixels, border_pixels=12)
-        ok, encoded = cv2.imencode(".png", image)
-        if not ok:
-            raise ValueError("Failed to encode pattern preview")
-        return model.pattern_config, encoded.tobytes()
+        model = cls(toolkit_root, validated_config(config, definitions))
+        validated_config(model.pattern_config, definitions)
+        return model
+
+    def pattern_source(self):
+        from .pattern_contract import toolkit_source
+
+        source = toolkit_source(
+            self.root, self.pattern_config["pattern_id"], self.pattern_configurations(self.root)
+        )
+        if source["core_sha256"] != self.module._robot_loaded_core_sha256:
+            raise ValueError("标定板工具库实现已改变，与已加载版本不一致，请重启空闲节点")
+        return source
 
     def __init__(self, toolkit_root, pattern):
         self.root = Path(toolkit_root).resolve()
@@ -157,13 +156,42 @@ class CameraCalibration:
             raise ValueError("toolkit detection and geometry disagree")
         return objects, pixels
 
-    def observe(self, image):
+    def observe(self, image, *, require_identity=False, include_correspondence=False):
         """JSON-ready observation with identities in the full native corner sequence.
 
-        Images from different subsets of a marker/ChArUco board retain point
-        identity. Ambiguous geometry is rejected rather than assigning new IDs.
+        Include the toolkit's sparse IDs or complete point order on request.
+        Ordered points are not encoded physical identities. The optional strict
+        require_identity contract remains available for ID-specific tasks.
         """
-        detection = self.detect(image)
+        identity = None
+        if require_identity or include_correspondence:
+            from .pattern_contract import native_identity, planar_points
+
+            planar_points(self.pattern)
+            found, pixels, ids = self.pattern.detect_corners(image)
+            detection = None
+            if found:
+                if ids is None and require_identity:
+                    raise ValueError("工具库检测未提供原生特征编号；有序点不能确认跨帧物理身份")
+                objects = np.asarray(self.pattern.generate_object_points(ids), dtype=float).reshape(
+                    -1, 3
+                )
+                pixels = np.asarray(pixels, dtype=float).reshape(-1, 2)
+                if (
+                    not len(objects)
+                    or len(objects) != len(pixels)
+                    or not np.isfinite(objects).all()
+                    or not np.isfinite(pixels).all()
+                    or (pixels < 0).any()
+                    or (pixels >= image.shape[1::-1]).any()
+                ):
+                    raise ValueError("工具库检测的图像点与物理点对应关系无效")
+                identity = native_identity(
+                    self.pattern, ids, objects, allow_ordered=not require_identity
+                )
+                detection = objects, pixels
+        else:
+            detection = self.detect(image)
         result = {
             "found": detection is not None,
             "count": 0,
@@ -173,6 +201,8 @@ class CameraCalibration:
         if detection is None:
             return result
         objects, pixels = detection
+        if identity is not None:
+            result["native_identity"] = identity
         complete = np.asarray(self.pattern.generate_object_points()).reshape(-1, 3)
         matches = np.all(
             np.isclose(objects[:, None, :], complete[None, :, :], rtol=0, atol=1e-8), axis=2
@@ -192,6 +222,23 @@ class CameraCalibration:
         )
         return result
 
+    def marker_geometry(self):
+        """Optional decoded-quadrilateral API, checked by behavior rather than type name."""
+        if not callable(getattr(self.pattern, "detect_marker_corners", None)):
+            raise ValueError("此标定板未提供 detect_marker_corners 编码四角检测接口")
+        complete = np.asarray(self.pattern.generate_object_points(), dtype=float).reshape(-1, 3)
+        if not len(complete) or len(complete) % 4 or not np.isfinite(complete).all():
+            raise ValueError("此操作需要每个标记对应四个有限物理坐标")
+        for identity in range(len(complete) // 4):
+            group = np.asarray(
+                self.pattern.generate_object_points(np.array([[identity]])), dtype=float
+            ).reshape(-1, 3)
+            if group.shape != (4, 3) or not np.allclose(
+                group, complete[4 * identity : 4 * identity + 4], rtol=0, atol=1e-8
+            ):
+                raise ValueError("此操作需要连续原生标记编号与四角几何一一对应")
+        return complete
+
     def observe_marker_identities(self, image):
         """Decode unique grid marker identities without accepting calibration corners.
 
@@ -201,11 +248,10 @@ class CameraCalibration:
         or robot coordinates. ``observe`` and ``observe_marker_centers`` retain
         their existing refinement and quality requirements.
         """
-        if self.pattern_config["pattern_id"] != "grid_board":
-            raise ValueError("marker identities require a grid_board pattern")
+        self.marker_geometry()
         detect = getattr(self.pattern, "detect_marker_corners", None)
         if not callable(detect):
-            raise ValueError("toolkit must provide GridBoard.detect_marker_corners")
+            raise ValueError("toolkit must provide detect_marker_corners")
         result = {
             "found": False,
             "pattern_sha256": self.pattern_sha256,
@@ -268,8 +314,7 @@ class CameraCalibration:
         Limits and intrinsics provenance belong to the caller. A good residual
         neither identifies the target nor validates the camera or projected boundary.
         """
-        if self.pattern_config["pattern_id"] != "grid_board":
-            raise ValueError("marker region proposals require a grid_board pattern")
+        self.marker_geometry()
         complete = np.asarray(self.pattern.generate_object_points(), dtype=float).reshape(-1, 3)
         if (
             not len(complete)
@@ -386,8 +431,7 @@ class CameraCalibration:
         ``cell_evidence`` reports thresholded samples in the rectified proposal,
         including rejected cells. These samples are not corrected code bits.
         """
-        if self.pattern_config["pattern_id"] != "grid_board":
-            raise ValueError("marker regions require a grid_board pattern")
+        self.marker_geometry()
         image = np.asarray(image)
         if image.dtype != np.uint8 or image.ndim not in (2, 3) or not image.size:
             raise ValueError("marker region image must be nonempty uint8 grayscale or BGR")
@@ -406,8 +450,10 @@ class CameraCalibration:
         quad32 = quad.astype(np.float32)
         if not cv2.isContourConvex(quad32) or cv2.contourArea(quad32, oriented=True) <= 0:
             raise ValueError("marker region corners must form a convex clockwise quadrilateral")
-        dictionary = self.pattern.aruco_dict
-        border = self.pattern.border_bits
+        dictionary = getattr(self.pattern, "aruco_dict", None)
+        border = getattr(self.pattern, "border_bits", None)
+        if dictionary is None or type(border) is not int or border < 1:
+            raise ValueError("此区域解码操作需要工具库提供字典与有效边框宽度")
         cells = dictionary.markerSize + 2 * border
         result = {
             "found": False,
@@ -475,7 +521,7 @@ class CameraCalibration:
             result["rejection_reason"] = "no_exact_dictionary_code"
             return result
         result.update(decoded_id=int(marker_id), rotation=int(rotation))
-        if not 0 <= marker_id < self.pattern.width * self.pattern.height:
+        if not 0 <= marker_id < len(self.marker_geometry()) // 4:
             result["rejection_reason"] = "code_outside_board"
             return result
         result["found"] = True
@@ -545,7 +591,7 @@ class CameraCalibration:
             result["unique_compatible_candidate"] = {
                 "id": marker_id,
                 "rotation_ccw_quarter_turns": rotation,
-                "in_configured_board": 0 <= marker_id < self.pattern.width * self.pattern.height,
+                "in_configured_board": 0 <= marker_id < len(self.marker_geometry()) // 4,
             }
         return result
 
@@ -556,8 +602,7 @@ class CameraCalibration:
         of diagonals in the raw image, with uncorrected lens distortion. These
         are optical candidates, never robot targets or evidence of contact.
         """
-        if self.pattern_config["pattern_id"] != "grid_board":
-            raise ValueError("marker centers require a grid_board pattern")
+        self.marker_geometry()
         observation = self.observe(image)
         result = {
             **observation,

@@ -99,5 +99,5 @@ def test_plain_chessboard_has_no_marker_identity_api():
             "parameters": {"width": 4, "height": 3, "square_size": 0.02},
         },
     )
-    with pytest.raises(ValueError, match="grid_board"):
+    with pytest.raises(ValueError, match="detect_marker_corners"):
         calibration.observe_marker_identities(np.zeros((100, 100), np.uint8))

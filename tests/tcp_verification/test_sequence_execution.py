@@ -338,7 +338,7 @@ def test_generic_preflight_reobserves_board_without_adding_unreviewed_features(
 
     # No enable, lease acquisition, custom motion or IK methods are available.
     action = SimpleNamespace(ready=lambda _: True, preview=preview, close=lambda: None)
-    monkeypatch.setattr(backend, "Board", lambda *args: board)
+    monkeypatch.setattr(backend, "Board", lambda *args, **kwargs: board)
     monkeypatch.setattr(backend, "RosRobotClient", lambda **kwargs: nullcontext(client))
     monkeypatch.setattr(backend, "MoveItSequenceClient", lambda *args, **kwargs: action)
     monkeypatch.setattr(backend, "RosImageSource", lambda *args, **kwargs: nullcontext(object()))

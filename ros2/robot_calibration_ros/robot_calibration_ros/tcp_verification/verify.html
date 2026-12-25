@@ -15,6 +15,16 @@
 <fieldset id="settings" disabled>
 <section><h2>标定与设备 <small id="online"></small></h2><div id="bindings"></div>
 <p id="active"></p><p id="binding-note"></p></section>
+<section id="verification-pattern">
+<h2>验证标定板</h2>
+<button id="choose-pattern" type="button">选择标定板</button>
+<button id="use-calibration-pattern" type="button">沿用相机标定板</button>
+<p id="pattern-source" role="status"></p>
+<details><summary>标定板 JSON · 单位 m</summary>
+<textarea id="pattern" rows="10" spellcheck="false" aria-label="验证标定板 JSON"></textarea>
+</details>
+<p>选择现场使用的板及实际尺寸。更换后重新识别和预览，不改变相机与 TCP 标定。</p>
+</section>
 <section>
 <h2>特征点距离 <small>mm</small></h2>
 <label for="point-distance">TCP 相对特征点的 Z 距离</label>
@@ -66,8 +76,9 @@
 </div>
 <div class="caption"><span id="phase">未开始</span><span id="source"></span></div>
 <section class="result"><h2>逐点记录 <a id="csv" href="/corners.csv" download="corners.csv" hidden>导出坐标 CSV ↓</a></h2>
+<a id="pattern-download" href="/pattern.json" download="pattern.json" hidden>下载本次验证标定板 JSON</a>
 <p id="meaning"></p>
-<div class="table"><table><thead><tr><th>顺序</th><th>原生 ID</th><th>X · mm</th><th>Y · mm</th><th>特征点 Z · mm</th><th>目标 Z · mm</th><th>ΔX</th><th>ΔY</th><th>ΔZ</th></tr></thead>
+<div class="table"><table><thead><tr><th>顺序</th><th>原生点序</th><th>X · mm</th><th>Y · mm</th><th>特征点 Z · mm</th><th>目标 Z · mm</th><th>ΔX</th><th>ΔY</th><th>ΔZ</th></tr></thead>
 <tbody id="points"></tbody></table></div></section>
 </article>
 </main></body></html>

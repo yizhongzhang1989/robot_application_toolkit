@@ -108,7 +108,7 @@ def preflight(tmp_path, monkeypatch):
     }
     monkeypatch.setenv("ROS_LOCALHOST_ONLY", "1")
     monkeypatch.setenv("ROS_DOMAIN_ID", "215")
-    monkeypatch.setattr(backend, "Board", lambda *args: board)
+    monkeypatch.setattr(backend, "Board", lambda *args, **kwargs: board)
     monkeypatch.setattr(backend, "ComponentLock", lambda *args: SimpleNamespace(close=lambda: None))
     monkeypatch.setattr(backend, "M1RosClient", lambda **kwargs: nullcontext(client))
     monkeypatch.setattr(

@@ -130,6 +130,10 @@ class Console:
     def post(self, path, payload):
         if path == "/api/verify/stop":
             return self.stop()
+        if path == "/api/verify/pattern_preview":
+            from ..calibration.patterns import pattern_preview
+
+            return pattern_preview(getattr(self.backend, "toolkit", None), payload)
         if path == "/api/verify/rates":
             from robot_runtime_common.calibration_catalog import identifier
 
@@ -246,6 +250,11 @@ class Console:
                 )
 
     def get(self, path):
+        from ..calibration.patterns import pattern_resource
+
+        resource = pattern_resource(getattr(self.backend, "toolkit", None), path)
+        if resource is not None:
+            return resource
         if path == "/api/verify/state":
             return 200, json.dumps(self.state(), allow_nan=False).encode(), "application/json"
         if path == "/views.js":
@@ -259,6 +268,8 @@ class Console:
             return 200, files(__package__).joinpath(name).read_bytes(), content
         with self.lock:
             draft = self.draft
+        if draft and path == "/pattern.json" and draft.plan["board"].get("pattern"):
+            return 200, json.dumps(draft.plan["board"]["pattern"]).encode(), "application/json"
         if draft and path in ("/route.jpg", "/overview.jpg", "/wrist.png", "/corners.csv"):
             file = draft.folder / path[1:]
             if file.is_file():

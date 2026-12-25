@@ -122,8 +122,7 @@ def route(board, start, tool, *, position_only=False, line_speed=None, line_acce
         if rounded:
             steps[0]["path_start_positions"] = list(start)
         return steps
-    # Short deterministic visits; ties use the toolkit's immutable corner index.
-    remaining = targets.copy()
+    # Preserve the frozen native feature sequence in the legacy adapter too.
     previous = start
     steps = []
 
@@ -145,12 +144,8 @@ def route(board, start, tool, *, position_only=False, line_speed=None, line_acce
             steps[-1]["acceleration"] = step_speed(accelerations, phase)
         previous = goal
 
-    while remaining:
+    for target in targets:
         position = tip_position(previous, tool)
-        target = min(
-            remaining, key=lambda t: (math.dist(position[:2], t["point_m"][:2]), t["index"])
-        )
-        remaining.remove(target)
         i = target["index"]
         x, y, z = target["point_m"]
         high = [x, y, home[2]]

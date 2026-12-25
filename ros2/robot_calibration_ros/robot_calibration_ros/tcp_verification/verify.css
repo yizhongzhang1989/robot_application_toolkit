@@ -99,6 +99,11 @@ nav{min-height:48px}
 #release{color:#76411d}
 #image-status{font-weight:600}
 #online{font-weight:400}
+#verification-pattern button{margin-top:10px;font-size:12px}
+#pattern{width:100%;resize:vertical;font:12px/1.6 monospace;padding:8px;margin-top:8px;border:1px solid var(--line);border-radius:5px}
+#pattern-picker .section-title,#pattern-picker .actions{display:flex;justify-content:space-between;align-items:center;gap:12px}
+#pattern-picker .actions button{width:auto}
+#pattern-picker{border-radius:10px;background:white}
 #frame{object-fit:contain}
 #bindings label{grid-template-columns:75px minmax(0,1fr)}
 @media(min-width:841px) and (max-width:1100px){main{grid-template-columns:268px minmax(0,1fr);gap:12px}.visuals{gap:7px}nav{padding:4px 8px}nav strong{font-size:12px}}

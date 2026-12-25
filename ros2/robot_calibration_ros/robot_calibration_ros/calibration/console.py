@@ -1,6 +1,5 @@
 """Reusable calibration controller; ROS devices join dynamically, startup is passive."""
 
-import base64
 import copy
 import hashlib
 import json
@@ -1023,17 +1022,11 @@ class CalibrationConsole(TeachingWorkflow):
         if lens:
             options = intrinsic_candidates(self.intrinsic_stores, lens.group(1))
             return 200, json.dumps(options, allow_nan=False).encode(), "application/json"
-        if path == "/api/calibration/patterns":
-            from robot_calibration import CameraCalibration
+        from .patterns import pattern_resource
 
-            patterns = CameraCalibration.pattern_configurations(self.toolkit)
-            return 200, json.dumps(patterns, allow_nan=False).encode(), "application/json"
-        if path in {
-            "/calibration-assets/toolkit/chessboard-config.js",
-            "/calibration-assets/toolkit/pattern-modal.js",
-        }:
-            script = self.toolkit / "web/static/js" / path.rsplit("/", 1)[1]
-            return 200, script.read_bytes(), "text/javascript"
+        resource = pattern_resource(self.toolkit, path)
+        if resource is not None:
+            return resource
         if path == "/api/calibration/live":
             return 200, json.dumps(self.live(), allow_nan=False).encode(), "application/json"
         camera_route = re.fullmatch(r"/api/calibration/cameras/([^/]+)/(live|preview\.jpg)", path)
@@ -1135,10 +1128,9 @@ class CalibrationConsole(TeachingWorkflow):
         action = path.removeprefix("/api/calibration/")
         if action == "pattern_preview":
             # Stateless form edits do not enter the control transaction history.
-            from robot_calibration import CameraCalibration
+            from .patterns import pattern_preview
 
-            pattern, png = CameraCalibration.preview_pattern(self.toolkit, payload["pattern"])
-            return dict(pattern=pattern, png=base64.b64encode(png).decode("ascii"))
+            return pattern_preview(self.toolkit, payload)
         if action == "heartbeat":
             self.controls[payload["robot_id"]].heartbeat(payload["session_key"])
             return {"ok": True}

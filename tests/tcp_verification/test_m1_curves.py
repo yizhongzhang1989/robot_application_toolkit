@@ -39,6 +39,7 @@ def fixture():
 def test_offset_tool_route_preserves_both_via_and_target_in_native_wire_plan():
     start, tool, board = fixture()
     steps = route(board, start, tool, position_only=True)
+    assert [s["index"] for s in steps if s["phase"] == "position"] == [0, 1]
     segments = segments_for(steps)
     moves = curved.plan(start, segments, wide.MODEL_WORKSPACE)
     for step, move in zip(steps, moves):
@@ -48,6 +49,18 @@ def test_offset_tool_route_preserves_both_via_and_target_in_native_wire_plan():
                 step["via_m"], abs=1e-10
             )
     assert model.near(moves[-1].target, start, [1e-8] * 4)
+
+
+@pytest.mark.parametrize("position_only", [False, True])
+def test_legacy_route_keeps_native_order_without_phase_rate_settings(position_only):
+    start, tool, board = fixture()
+    board.pop("visit_speeds")
+    board.pop("visit_accelerations")
+    board.update(point_distance_mm=0, path_mode="straight")
+    steps = route(board, start, tool, position_only=position_only)
+    phase = "position" if position_only else "probe_limit"
+    assert [s["index"] for s in steps if s["phase"] == phase] == [0, 1]
+    assert model.near(steps[-1]["positions"], start, [1e-8] * 4)
 
 
 def test_straight_mode_does_not_require_the_optional_curve_driver_module(monkeypatch):

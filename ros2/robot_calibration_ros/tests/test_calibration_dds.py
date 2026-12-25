@@ -401,10 +401,17 @@ def test_standalone_calibration_node(mode, tmp_path):
                 page.select_option("#pattern-type-select", "halcon_board")
                 page.fill("#modal-param-diameter_ratio", "1.1")
                 page.wait_for_function(
-                    "document.querySelector('#pattern-preview-container').textContent.trim().length > 0"
+                    """() => {
+                      const input=document.querySelector('#modal-param-diameter_ratio');
+                      return !input.validity.valid && input.validationMessage &&
+                        ['pattern-preview-container','pattern-info-display'].some(id=>{
+                          const text=document.getElementById(id).textContent;
+                          return text.includes(input.validationMessage)||text.includes('参数范围');
+                        });
+                    }"""
                 )
                 assert page.is_disabled("#apply-pattern")
-                assert not page.locator("#pattern-info-display").inner_text()
+                assert not page.locator("#pattern-preview-container img").count()
                 page.fill("#modal-param-diameter_ratio", "0.5")
                 page.wait_for_function("!document.getElementById('apply-pattern').disabled")
                 page.keyboard.press("Escape")

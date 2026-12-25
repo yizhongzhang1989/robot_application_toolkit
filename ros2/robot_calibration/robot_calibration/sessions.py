@@ -174,7 +174,7 @@ class CalibrationSessions(CaptureSessions):
             robot_id, frames = None, None
         if not isinstance(name, str) or len(name) > 120:
             raise ValueError("session name is too long")
-        workflow = CameraCalibration(self.toolkit_root, pattern)
+        workflow = CameraCalibration.validated_pattern(self.toolkit_root, pattern)
         identity = time.strftime("%Y%m%d_%H%M%S") + "_" + uuid.uuid4().hex[:12]
         value = dict(
             schema_version=1,
@@ -191,6 +191,7 @@ class CalibrationSessions(CaptureSessions):
             setup_id=setup_id,
             pattern=workflow.pattern_config,
             pattern_sha256=workflow.pattern_sha256,
+            pattern_source=workflow.pattern_source(),
             frames=copy.deepcopy(frames),
             samples=[],
             sample_count=0,

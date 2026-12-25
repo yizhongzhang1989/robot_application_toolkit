@@ -6,7 +6,7 @@ from .recipe import point_distance, step_speed, validate_accelerations, validate
 
 
 def cartesian_route(board, home, orientation):
-    """Freeze feature IDs, signed base-Z distance and phase rates before execution.
+    """Visit the frozen native feature sequence with signed base-Z offsets and rates.
 
     The adapter must solve/validate every pose, including the return, against its
     actual model, tool and controller. This function does not establish reachability.
@@ -29,7 +29,7 @@ def cartesian_route(board, home, orientation):
         raise ValueError("Initial TCP height lacks clearance over the highest board point")
     if home[2] <= max(p["point_m"][2] + distance for p in targets):
         raise ValueError("Initial transfer height must be above every offset target")
-    remaining, previous, steps = targets.copy(), list(home), []
+    previous, steps = list(home), []
 
     def append(phase, point, index):
         steps.append(
@@ -43,11 +43,7 @@ def cartesian_route(board, home, orientation):
             )
         )
 
-    while remaining:
-        target = min(
-            remaining, key=lambda t: (math.dist(previous[:2], t["point_m"][:2]), t["index"])
-        )
-        remaining.remove(target)
+    for target in targets:
         i, (x, y, z) = target["index"], target["point_m"]
         high = [x, y, home[2]]
         if math.dist(previous[:2], high[:2]) > 1e-7:

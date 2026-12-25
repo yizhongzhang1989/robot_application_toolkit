@@ -1,3 +1,4 @@
+@import url("/calibration-assets/web/pattern-picker.css");
 :root {
   color-scheme: dark;
   font: 14px/1.55 system-ui, sans-serif;
@@ -209,33 +210,3 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 22px 0 }
 .pattern-section > details > summary { padding: 4px 105px 4px 0; min-height: 32px }
 #session-pattern { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; margin-top:10px }
 #session-pattern #download-pattern { font-size:12px; padding:4px 8px }
-#pattern-picker {
-  position: fixed; inset: 76px 0 16px; margin: auto; color: inherit;
-  width: min(770px, 94vw); max-height: calc(100dvh - 100px); padding: 0 20px;
-  border-color: #476379; box-shadow: 0 16px 60px #0009; overflow: auto; overscroll-behavior: contain;
-}
-#pattern-picker::backdrop { background: #030b145e; top: 64px }
-#pattern-picker > .section-title, #pattern-picker > .actions {
-  position: sticky; background: var(--panel); padding: 14px 0; z-index: 1;
-}
-#pattern-picker > .section-title { top: 0; margin-bottom: 12px; border-bottom: 1px solid var(--line) }
-#pattern-picker > .section-title button { font-size: 20px; line-height: 22px; padding: 3px 9px }
-#pattern-picker > .actions { bottom: 0; justify-content: flex-end; border-top: 1px solid var(--line); margin: 0 }
-.pattern-fields { display: grid; grid-template-columns: minmax(0,1.4fr) minmax(0,1fr); gap: 24px; margin: 14px 0 }
-.pattern-preview { position: sticky; top: 78px; align-self: start; text-align: center }
-#pattern-preview-container { display: grid; place-items: center; min-height: 160px; background: #0d1824; border-radius: 6px; color: #ffb5ab }
-#pattern-preview-container img { display: block; max-width: 100%; max-height: 320px; background: white; padding: 8px }
-#pattern-info-display { margin-top: 10px }
-#pattern-config-container h6 { font-size: 14px; margin: 0 }
-#pattern-config-container .row { display: grid; grid-template-columns: 45% minmax(0,1fr); align-items: center; gap: 8px }
-#pattern-config-container .mb-3 { margin-bottom: 10px }
-#pattern-config-container label { display: block; color: #d4e3ee }
-#pattern-config-container .text-danger { color: #ffaaa0 }
-#pattern-config-container .text-muted { color: var(--muted); font-size: 12px }
-#pattern-config-container :is(select,input:not([type=checkbox])) { width: 100%; padding: 6px }
-#pattern-config-container :invalid { border-color: #cb6c72 }
-@media(max-width:600px) {
-  #pattern-picker { padding-inline: 12px; inset: 90px 0 8px }
-  .pattern-fields { grid-template-columns: 1fr; gap: 8px }
-  .pattern-preview { position: static }
-}

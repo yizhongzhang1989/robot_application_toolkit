@@ -48,24 +48,7 @@
   <button type="button" class="quiet" id="download-pattern">下载本次标定板 JSON</button>
   <span id="pattern-draft" class="amber" hidden>参数已修改，仅在新建会话时生效。</span>
 </div>
-<section id="pattern-picker" class="panel" popover="auto" aria-labelledby="picker-title">
-  <div class="section-title">
-    <h2 id="picker-title">选择标定板</h2>
-    <button type="button" class="quiet" popovertarget="pattern-picker" popovertargetaction="hide" aria-label="关闭选择器">×</button>
-  </div>
-  <label>标定板类型 · Calibration Pattern<select id="pattern-type-select" disabled></select></label>
-  <div class="pattern-fields">
-    <div id="pattern-config-container"></div>
-    <div class="pattern-preview">
-      <div id="pattern-preview-container"></div>
-      <div id="pattern-info-display" class="muted" role="status"></div>
-    </div>
-  </div>
-  <div class="actions">
-    <button type="button" class="quiet" popovertarget="pattern-picker" popovertargetaction="hide">取消</button>
-    <button type="button" id="apply-pattern" class="btn-apply-config" disabled>应用配置</button>
-  </div>
-</section>
+
 <div class="actions session-actions"><button id="create-session">创建采集会话</button><label class="inline-label">已有会话<select id="sessions"><option value="">选择会话</option></select></label><button id="select-session" class="quiet">打开会话</button></div><p id="selected-session" class="muted">尚未选择会话</p>
 </div>
 </details>

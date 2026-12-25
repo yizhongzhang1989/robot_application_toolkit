@@ -18,8 +18,9 @@ class Rehearsal:
 
     mode = "sim"
 
-    def __init__(self, defaults=None, viewer_assets=None):
+    def __init__(self, defaults=None, viewer_assets=None, *, toolkit=None):
         self.defaults = defaults or DEFAULTS
+        self.toolkit = Path(toolkit) if toolkit else None
         self.viewer_assets = {"viewer": {"vendor": Path(viewer_assets)}} if viewer_assets else {}
         self.temp = tempfile.TemporaryDirectory(prefix="board-rehearsal-")
 
@@ -35,7 +36,26 @@ class Rehearsal:
             for row in range(4)
             for col in range(5)
         ]
+        pattern = data.get("pattern")
+        pattern_metadata = {}
+        if pattern is not None:
+            import numpy as np
+            from robot_calibration import CameraCalibration
+            from robot_calibration.pattern_contract import planar_points
+
+            if self.toolkit is None:
+                raise ValueError("未配置 camera_calibration_toolkit 路径")
+            workflow = CameraCalibration.validated_pattern(self.toolkit, pattern)
+            pattern = workflow.pattern_config
+            pattern_metadata = dict(
+                pattern_sha256=workflow.pattern_sha256, pattern_source=workflow.pattern_source()
+            )
+            points = planar_points(workflow.pattern).copy()
+            points += np.array([x, y + 0.05, z - 0.025]) - points.mean(axis=0)
+            xyz = points.tolist()
         view = dict(
+            **pattern_metadata,
+            pattern=pattern,
             tilt_deg=0,
             reference=dict(xyz=xyz),
             visit_speeds=data["speeds"],
@@ -63,6 +83,15 @@ class Rehearsal:
         return Preview(plan, Path(self.temp.name), {})
 
     def execute(self, data, preview, job):
+        if preview.plan["board"].get("pattern_source"):
+            from robot_calibration import CameraCalibration
+
+            workflow = CameraCalibration.validated_pattern(self.toolkit, data["pattern"])
+            if (
+                workflow.pattern_source() != preview.plan["board"]["pattern_source"]
+                or workflow.pattern_sha256 != preview.plan["board"]["pattern_sha256"]
+            ):
+                raise ValueError("标定板定义或实现已改变，请重新预览")
         for step in preview.plan["steps"]:
             job.check()
             phase = step["phase"]
@@ -139,6 +168,11 @@ def main():
     parser.add_argument("--station-id", default="robot_lab")
     parser.add_argument("--dashboard-port", type=int, default=8101)
     parser.add_argument(
+        "--camera-toolkit-root",
+        type=lambda value: Path(value) if value else None,
+        help="Pattern picker toolkit checkout",
+    )
+    parser.add_argument(
         "--viewer-assets",
         type=lambda value: Path(value) if value else None,
         help="Local Three.js/URDF viewer vendor directory for rehearsal",
@@ -151,7 +185,11 @@ def main():
         backend = load_backend(source.config.get("adapter", "moveit_sequence"), source)
         station = source.station
     else:
-        backend, station = Rehearsal(viewer_assets=args.viewer_assets), args.station_id
+        toolkit = args.camera_toolkit_root
+        if toolkit is None and args.config:
+            toolkit = FileSource.load(args.config).toolkit
+        backend = Rehearsal(viewer_assets=args.viewer_assets, toolkit=toolkit)
+        station = args.station_id
     serve(backend, station, args.dashboard_port)
 
 

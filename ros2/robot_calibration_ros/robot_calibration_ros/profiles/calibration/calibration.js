@@ -1,3 +1,4 @@
+import {bindPatternPicker} from '/calibration-assets/web/pattern-picker.js';
 const $=id=>document.getElementById(id);
 let stopPending=false,lastJob='',heartbeatReady=false;
 let state=null,liveState=null,sessionKey=null,ownedRobot=null,sessionTopology='',sampleTopology='',jointTopology='',selectionSession;
@@ -189,114 +190,10 @@ function renderTeaching(data){
 }
 function teach(operation,args={}){return post('teach',{...controlBody(),operation,arguments:args});}
 $('session-link').onclick=event=>{event.preventDefault();openTask('session');$('robot').focus({preventScroll:true});};
-// The toolkit owns the schema, parameter controls, conversion and pattern geometry.
-// Load its original classic scripts only when the picker is requested.
-let picker, pickerLoading, patternInitialized=false;
-let patternInput=$('pattern');
-export function bindPatternPicker(button,input){
-  button.addEventListener('click',()=>{patternInput=input;});
-}
-bindPatternPicker($('choose-pattern'),$('pattern'));
-const patternScripts=new Map();
-function loadPatternScript(name){
-  if(!patternScripts.has(name))patternScripts.set(name,new Promise((resolve,reject)=>{
-    const script=document.createElement('script');
-    script.src='/calibration-assets/toolkit/'+name;
-    script.onload=resolve;
-    script.onerror=()=>{patternScripts.delete(name);reject(Error('无法加载标定板选择器'));};
-    document.head.append(script);
-  }));
-  return patternScripts.get(name);
-}
-async function createPicker(){
-  const [response]=await Promise.all([
-    fetch('/api/calibration/patterns'),
-    loadPatternScript('chessboard-config.js'),
-    loadPatternScript('pattern-modal.js')
-  ]);
-  if(!response.ok)throw Error('读取标定板类型失败');
-  const definitions=await response.json();
-  class StationPatternPicker extends PatternSelectionModal {
-    onPatternSelected(event){
-      super.onPatternSelected(event);
-      $('apply-pattern').disabled=true;
-    }
-    generateParameterForm(){
-      super.generateParameterForm();
-      // A physical length such as 6.6 mm is valid even with a 1 mm spinner step.
-      for(const param of this.availablePatterns[this.selectedPattern].parameters){
-        if(param.type==='float')$('modal-param-'+param.name).step='any';
-      }
-    }
-    invalidate(){
-      clearTimeout(this.timer);
-      this.request=Symbol();
-      this.validated=null;
-      $('apply-pattern').disabled=true;
-      $('pattern-preview-container').replaceChildren();
-    }
-    updatePreview(){
-      this.invalidate();
-      const request=this.request;
-      $('pattern-info-display').textContent='正在生成预览…';
-      this.timer=setTimeout(async()=>{
-        try{
-          const pattern=this.getCurrentConfiguration();
-          $('apply-pattern').disabled=true;
-          if(!pattern)return;
-          if($('pattern-config-container').querySelector(':invalid'))throw Error('请检查参数范围和必填项');
-          const result=await post('pattern_preview',{pattern});
-          if(this.request!==request)return;
-          const image=new Image();
-          image.alt=result.pattern.name;
-          image.src='data:image/png;base64,'+result.png;
-          $('pattern-preview-container').replaceChildren(image);
-          $('pattern-info-display').textContent=result.pattern.name+' · 尺寸单位 m';
-          this.validated=result.pattern;
-          $('apply-pattern').disabled=false;
-        }catch(error){
-          if(this.request===request)$('pattern-info-display').textContent=error.message;
-        }
-      },180);
-    }
-    applyConfiguration(){
-      if(!this.validated)return;
-      patternInput.value=JSON.stringify(this.validated,null,2);
-      patternInput.dispatchEvent(new Event('input',{bubbles:true}));
-      patternInput.closest('details').open=true;
-      $('pattern-picker').hidePopover();
-      patternInput.scrollIntoView({block:'nearest'});
-      notice('已填入 '+this.validated.name+(patternInput===$('pattern')?' 参数，创建会话时生效':' 参数，用于识别固定点'));
-    }
-  }
-  const modal=new StationPatternPicker();
-  modal.availablePatterns=definitions;
-  modal.setupEventListeners();
-  return modal;
-}
-$('pattern-picker').addEventListener('toggle',async event=>{
-  if(event.newState==='closed'){picker?.invalidate();return;}
-  const select=$('pattern-type-select');
-  select.disabled=true;
-  $('pattern-info-display').textContent='正在加载标定板类型…';
-  try{
-    pickerLoading??=createPicker();
-    picker=await pickerLoading;
-    if(!$('pattern-picker').matches(':popover-open'))return;
-    let current;
-    try{current=JSON.parse(patternInput.value);}catch{current=null;}
-    const known=current?.parameters&&Object.hasOwn(picker.availablePatterns,current.pattern_id);
-    picker.selectedConfig=known?current:null;
-    select.replaceChildren(new Option('',known?current.pattern_id:''));
-    picker.populatePatternSelect();
-    $('apply-pattern').disabled=true;
-    select.disabled=false;
-    select.focus();
-  }catch(error){
-    if(!picker)pickerLoading=null;
-    $('pattern-info-display').textContent=error.message;
-  }
-});
+// Shared adapter loads camera_calibration_toolkit's original picker and schema.
+let patternInitialized=false;
+export {bindPatternPicker};
+bindPatternPicker($('choose-pattern'),$('pattern'),{notice});
 function restorePattern(session){
   $('session-pattern').hidden=!session?.pattern;
   if(!session?.pattern)return;

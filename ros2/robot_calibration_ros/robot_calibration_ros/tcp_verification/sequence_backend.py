@@ -171,7 +171,7 @@ class SequenceBackend:
         paths = self.source.watch_paths()
         frozen = [p.read_bytes() for p in paths]
         bundle, entry, issues = self.source.calibration(args)
-        board = Board(self.toolkit, bundle, args.camera, args.robot)
+        board = Board(self.toolkit, bundle, args.camera, args.robot, pattern=args.pattern)
         marker = self.marker(namespace)
         ids = dict(top=args.camera, wrist=args.wrist)
         if overview := self.source.config.get("overview_camera"):

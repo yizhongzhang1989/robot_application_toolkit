@@ -129,7 +129,9 @@ class FixedLocalization:
             if body.get("board_unchanged") is True:
                 raise ValueError("缺少标定板到基座的完整变换，不能计算基座外参")
             pattern = body["pattern"]
-        workflow = CameraCalibration(self.camera.toolkit, pattern)
+        workflow = (CameraCalibration if reference else CameraCalibration.validated_pattern)(
+            self.camera.toolkit, pattern
+        )
         if reference and workflow.pattern_sha256 != s["pattern_sha256"]:
             raise ValueError("标定板配置已变化，请重新检查来源")
         frame, instance = self._frame(camera_id)

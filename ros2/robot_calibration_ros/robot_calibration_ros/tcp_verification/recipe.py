@@ -1,5 +1,6 @@
 """Requested phase rates, controller capabilities and measured feedback stay distinct."""
 
+import json
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,6 +21,7 @@ DEFAULTS = dict(
     wrist="monitor",
     tool="tool",
     setup="setup_1",
+    pattern=None,
     point_distance_mm=0.0,
     path_mode="straight",
     speeds={k: v[1] for k, v in PHASES.items()},
@@ -57,6 +59,8 @@ def point_distance(value):
 
 
 def recipe(data):
+    if isinstance(data, dict) and "pattern" not in data:
+        data = dict(data, pattern=None)
     if isinstance(data, dict) and "path_mode" not in data:
         data = dict(data, path_mode="straight")
     if isinstance(data, dict) and "accelerations" not in data:
@@ -65,12 +69,21 @@ def recipe(data):
         raise ValueError("请核对设备、特征点距离及阶段速度和加速度")
     if data["path_mode"] not in ("straight", "rounded"):
         raise ValueError("请选择三段直线或连续曲线")
+    pattern = data["pattern"]
+    if pattern is not None and (
+        not isinstance(pattern, dict)
+        or not isinstance(pattern.get("pattern_id"), str)
+        or not isinstance(pattern.get("parameters"), dict)
+    ):
+        raise ValueError("请选择标定板或提供包含 pattern_id、parameters 的标定板 JSON")
+    pattern = json.loads(json.dumps(pattern, allow_nan=False))
     result = {k: identifier(data[k]) for k in ("robot", "camera", "wrist", "tool")}
     if len({result[k] for k in ("robot", "camera", "wrist")}) != 3:
         raise ValueError("机器人和两台相机的标识必须不同")
     return dict(
         result,
         setup=setup_name(data["setup"]),
+        pattern=pattern,
         path_mode=data["path_mode"],
         point_distance_mm=point_distance(data["point_distance_mm"]),
         speeds=validate_speeds(data["speeds"]),
@@ -152,6 +165,8 @@ class Preview:
             acceleration_limits=self.acceleration_limits,
             blockers=p["blockers"],
             version=p["calibration"]["version"],
+            pattern=p["board"].get("pattern"),
+            correspondence=ref.get("observation", {}).get("native_identity", {}).get("kind"),
             tilt=round(p["board"]["tilt_deg"], 3),
             rms=ref.get("pose", {}).get("reprojection_rms_px"),
             source=self.folder.name,

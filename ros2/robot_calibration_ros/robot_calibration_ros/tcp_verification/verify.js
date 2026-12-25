@@ -7,6 +7,25 @@ const titles = {checking_stop:'正在核实停点',reviewed_stop:'已核实停�
   cancelled:'预览已取消',completed:'验证完成',expired:'预览已过期',rehearsed:'路线演练结束'};
 let state, token, reviewed, draftKey, connected=false, posting=false, localError='';
 let rateCheck=null, rateError='', inspecting=false;
+let customPattern=false, patternError='';
+function patternValue(){
+  patternError='';
+  if(!customPattern)return null;
+  try{
+    const pattern=JSON.parse($('pattern').value);
+    if(!pattern||typeof pattern!=='object'||!pattern.pattern_id||!pattern.parameters)throw Error('缺少 pattern_id 或 parameters');
+    return pattern;
+  }catch(error){patternError='标定板 JSON 无效：'+error.message;return null;}
+}
+function displayPattern(){
+  if(!customPattern){
+    const active=equipment?.active, frame=active?.cameras[$('camera').value]?.extrinsics?.board_frame;
+    const pattern=active?.boards[frame]?.pattern;
+    const text=pattern?JSON.stringify(pattern,null,2):'';
+    if($('pattern').value!==text)$('pattern').value=text;
+  }
+  setText('pattern-source',customPattern?'本次指定的验证板':state.mode==='sim'?'未指定标定板时使用合成演练点':'沿用所选固定相机标定时的板参数');
+}
 // Assigning textContent replaces the browser's selection even for identical text.
 function setText(id,value) {
   const el=$(id), next=String(value??'');
@@ -71,6 +90,7 @@ function configureDevices(){
   if(state.preview)images.push(['route','访问路线'],['wrist','腕部快照'],['overview','总览快照']);
   selectChoices('image-source',images,state.preview?'route':'live:'+$('camera').value);
   setText('online',robots.length+' 台机器人 · '+cameras.length+' 台相机');
+  displayPattern();
   if(old!==JSON.stringify(config())){reviewed=null;$('confirmed').checked=false;}
 }
 function pendingStop(){
@@ -147,6 +167,8 @@ function controls(s) {
   }
   $('point-distance').value=s.config.point_distance_mm;
   $('path-mode').value=s.config.path_mode || 'straight';
+  customPattern=!!s.config.pattern;
+  $('pattern').value=customPattern?JSON.stringify(s.config.pattern,null,2):'';
   for (const [k,label] of Object.entries(s.phases)) {
     const row=document.createElement('div');
     row.className='row'; row.id='row-'+k;
@@ -169,6 +191,7 @@ function controls(s) {
     row.append(note);$('speeds').append(row);
   }
   $('settings').oninput=event=>{
+    if(event.target.id==='pattern')customPattern=true;
     if(event.target.id==='robot'){rateCheck=null;rateError='';}
     if(event.target.tagName==='SELECT'){
       configureDevices();
@@ -231,7 +254,7 @@ function rateFeedback(progress){
     (progress.acc_l==null?'—':progress.acc_l+'%') : '';
 }
 function config() {
-  const data={point_distance_mm:$('point-distance').valueAsNumber,path_mode:$('path-mode').value,speeds:{},accelerations:{}};
+  const data={point_distance_mm:$('point-distance').valueAsNumber,path_mode:$('path-mode').value,pattern:patternValue(),speeds:{},accelerations:{}};
   for (const k of Object.keys(bindings)) data[k]=$(k).value.trim();
   for (const k of Object.keys(state.phases)){
     data.speeds[k]=$('speed-'+k).valueAsNumber;
@@ -261,19 +284,21 @@ function render() {
   const s=state, sim=s.mode==='sim', p=s.preview, running=runningState(s.status);
   const pr=s.progress, n=pr.count||0;
   const chosen=config();
+  displayPattern();
+  if(running && $('pattern-picker')?.matches(':popover-open'))$('pattern-picker').hidePopover();
   const same=JSON.stringify(chosen)===draftKey;
   const matchesPreview=p && same && Object.keys(bindings).every(k=>chosen[k]===s.config[k]);
   const device=equipment?.robots.find(r=>r.id===chosen.robot);
   renderRates(chosen,device,running,matchesPreview?p:null);
   const active=equipment?.active;
   const mount=active?.cameras[chosen.camera]?.extrinsics;
-  const blocked=!Number.isFinite(chosen.point_distance_mm)?'请输入有效的特征点距离（mm）':sim?'':devicesError || (!equipment?'等待设备目录':
+  const blocked=patternError || (!Number.isFinite(chosen.point_distance_mm)?'请输入有效的特征点距离（mm）':sim?'':devicesError || (!equipment?'等待设备目录':
       !device?.bound?'机器人未绑定执行控制器':
       !chosen.tool?'该安装批次没有匹配的 TCP':
       !chosen.wrist?'缺少独立监测相机':
       !active || active.manifest.setup_id!==chosen.setup?'请先在标定中心启用这个安装批次':
       !active.robots[chosen.robot]?'当前版本未标定所选机器人':
-      mount?.mount!=='base'||mount.robot_id!==chosen.robot?'请选择已在该机器人基座下标定的固定相机':'');
+      mount?.mount!=='base'||mount.robot_id!==chosen.robot?'请选择已在该机器人基座下标定的固定相机':''));
   const ready=!blocked && !pendingStop() && s.status==='ready' && reviewed===s.sha && same && connected && !posting;
   setText('station',s.station+' / '+chosen.robot);
   setText('mode',connected?(sim?'仿真演练':'真机'):'连接中断');
@@ -307,7 +332,7 @@ function render() {
   const stale=p && !posting && (!matchesPreview || (s.status==='ready' && !ready));
   showError([localError,s.error,...(matchesPreview?p.blockers:[]),stale?'参数或预览已变化，请重新预览。':'',
     pr.pending?'保留中断记录。请核对停点和控制权，按中断流程恢复。':''].filter(Boolean).join('\n'));
-  setText('quality',p?p.legs+' 步 · 距离 '+p.point_distance_mm+' mm · 倾角 '+p.tilt+'°'+(p.rms!=null?' · RMS '+p.rms.toFixed(3)+' px':''):'');
+  setText('quality',p?p.legs+' 步 · 距离 '+p.point_distance_mm+' mm · 倾角 '+p.tilt+'°'+(p.rms!=null?' · RMS '+p.rms.toFixed(3)+' px':'')+(p.correspondence==='native_order'?' · 原生完整点序':p.correspondence==='native_ids'?' · 原生编码编号':''):'');
   const key=({probe_limit:'probe',position:'approach'})[pr.phase]||pr.phase;
   setText('phase',(s.phases[key]||({preflight:'执行前复核',path:'连续路径',held:'保持接触'})[key]||'路线预览')+
     (pr.index!=null?' · ID '+pr.index:'')+(s.phases[key]?' · 请求速度 '+s.config.speeds[key]+'% / 加速度 '+s.config.accelerations[key]+'%':'')+
@@ -319,6 +344,7 @@ function render() {
 
   updateImage(matchesPreview?p:null,sim,pr);
   $('csv').hidden=!matchesPreview||sim;
+  $('pattern-download').hidden=!matchesPreview||!p?.pattern;
   const table=$('points');
   if(!matchesPreview){
     if(table.rows.length)table.replaceChildren();
@@ -350,7 +376,8 @@ async function refresh() {
     if(s.sha!==state.sha){ $('confirmed').checked=false; reviewed=null; }
     if(s.status==='ready' && (state.status!=='ready' || s.sha!==state.sha) && draftKey===JSON.stringify(config())
           && Object.entries(s.config).every(([k,v])=>['speeds','accelerations'].includes(k)?
-              Object.entries(v).every(([phase,value])=>config()[k][phase]===value):config()[k]===v)) reviewed=s.sha;
+              Object.entries(v).every(([phase,value])=>config()[k][phase]===value):
+              k==='pattern'?JSON.stringify(config()[k])===JSON.stringify(v):config()[k]===v)) reviewed=s.sha;
     if (s.status!=="executing") token=null;
     const changed=state.status!==s.status;
     state=s;connected=true;
@@ -381,6 +408,16 @@ async function send(name) {
   finally {posting=false;await refresh();}
 }
 $('preview').onclick=()=>send('preview');
+$('use-calibration-pattern').onclick=()=>{
+  customPattern=false;reviewed=null;$('confirmed').checked=false;localError='';displayPattern();render();
+};
+import('/calibration-assets/web/pattern-picker.js').then(({bindPatternPicker})=>{
+  bindPatternPicker($('choose-pattern'),$('pattern'),{
+    patternsURL:api+'patterns',previewURL:api+'pattern_preview',
+    canApply:()=>!!state && connected && !posting && !runningState(state.status),
+    notice:message=>{setText('pattern-source',message);}
+  });
+}).catch(error=>{localError='标定板选择器加载失败：'+error.message;render();});
 $('inspect-rates').onclick=async()=>{
   const robot=$('robot').value;
   rateCheck=null;rateError='';inspecting=true;render();

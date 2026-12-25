@@ -15,9 +15,17 @@ def generate_launch_description():
         station_id="robot_lab",
         dashboard_port="8101",
         viewer_assets="",
+        camera_toolkit_root="",
     )
     command = [LaunchConfiguration("python"), "-m", "robot_calibration_ros.tcp_verification.node"]
-    for name in ("mode", "config", "station_id", "dashboard_port", "viewer_assets"):
+    for name in (
+        "mode",
+        "config",
+        "station_id",
+        "dashboard_port",
+        "viewer_assets",
+        "camera_toolkit_root",
+    ):
         command.append(["--" + name.replace("_", "-") + "=", LaunchConfiguration(name)])
     return LaunchDescription(
         [

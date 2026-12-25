@@ -184,7 +184,7 @@ class M1Backend:
             raise ValueError("未绑定这台机器人的标定控制服务")
         bundle, entry, issues = self.source.calibration(args)
         tool = entry["definition"]["position"]
-        board = Board(self.toolkit, bundle, args.camera, args.robot)
+        board = Board(self.toolkit, bundle, args.camera, args.robot, pattern=args.pattern)
         marker = self.marker(ns)
         with ExitStack() as stack:
             lock = ComponentLock("scara-board-touch:" + ns)

@@ -82,5 +82,5 @@ def test_plain_chessboard_is_not_a_marker_grid():
             "parameters": {"width": 4, "height": 3, "square_size": 0.02},
         },
     )
-    with pytest.raises(ValueError, match="grid_board"):
+    with pytest.raises(ValueError, match="detect_marker_corners"):
         calibration.observe_marker_centers(np.zeros((100, 100, 3), np.uint8))
