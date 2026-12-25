@@ -49,6 +49,58 @@ Both providers expose the same service/action messages. Installation-specific
 hardware acceptance belongs to the station; simulator results alone do not
 establish physical operation on a replacement robot.
 
+Neither existing provider runs the MoveIt 2 planning pipeline or Pilz planner.
+The M1 provider performs driver geometry checks and delegates interpolation to
+the firmware; Piper currently uses the driver's own joint spline planner.
+Using MoveIt messages does not make either implementation a full MoveIt system.
+A real MoveIt 2/Pilz installation can provide the declared endpoints and a
+`FollowJointTrajectory` execution backend, with the observation/lifecycle adapter
+below. This integration contract is tested with synthetic declarations; a stock
+Pilz deployment and replacement-robot hardware are not validated by those tests.
+
+### Discoverable execution contract
+
+The existing read-only `info.moveit_sequence` profile declares:
+
+| Field | Meaning |
+| --- | --- |
+| `planning_service`, `sequence_action` | Relative to the bound robot namespace, or explicit absolute ROS endpoints |
+| `min_items`, `max_items`, `planners`, `blending` | Sequence capacity, path primitives and transition semantics |
+| `velocity_scale`, `acceleration_scale`, `scale_resolution` | Admissible scaling intervals and optional quantization; requests are rejected, never rounded or clamped |
+| `rate_basis` | Explicit reference source and units; not measured maximum performance |
+| `execution.planner` | `driver_native_geometry`, `driver_joint_spline`, or `moveit2_pilz` |
+| `execution.controller` | `native_command_queue` or `follow_joint_trajectory` |
+| `planned_trajectory_timing` | `untimed_geometry`, `timed_joint_spline`, or `timed_joint_trajectory`, consistent with the backend |
+| `execution.cancel/completion/producer_loss` | `goal_uuid` / `hold_and_release` / `hold_and_release` |
+| `producer_heartbeat`, `producer_heartbeat_timeout_s` | Required UUID-bound producer liveness and deadline |
+| `observation` | Position evidence `measured_joints_fk`, actual source, and a list of observed rate field descriptions |
+
+The task validates this contract before acquisition/planning. Missing or
+contradictory declarations require a driver update, not a silent legacy fallback.
+M1 declares 2–1024 items, LIN/CIRC, tangent-only transitions and 1–100% integer
+rates. Piper declares 1–1024 items, LIN/CIRC and tangent-only transitions.
+Both explicitly declare no collision checking. These facts appear in the
+dashboard's expandable capability display and are frozen with every preview.
+Changing a declaration invalidates the reviewed execution binding.
+
+Driver-normalized `observed_rates` records contain `source`, positive integer
+`samples`, and `values` mapping declared keys to all observed numeric values.
+M1 translates its original 30004 fields to `speed`, `acceleration`, `global_speed`
+inside the driver, while preserving the original `measured_speeds` record.
+The generic task does not interpret native firmware field names. Multiple values
+are displayed as a set, including the final segment. Unknown sources, missing
+samples and malformed values remain unavailable; requested values never fill gaps.
+Piper declares no firmware rate fields and retains actual joint feedback instead.
+
+A stock MoveIt/Pilz action alone does not satisfy this application contract.
+Its adapter must publish actual per-segment joint/FK evidence under the original
+action UUID, supply fresh device/model metadata, arbitrate control ownership,
+enforce producer loss, and confirm hold/release on completion or cancellation.
+`FollowJointTrajectory` may be implemented by JTC or a capable vendor controller;
+the hardware must preserve the planned path/timing within declared tolerances.
+M1's current native queue does not provide arbitrary timed joint trajectory
+execution, so its geometry cannot be advertised as that capability.
+
 | Provider | Planning/execution | Rate basis |
 | --- | --- | --- |
 | M1 `dobot_native` | Driver IK and native LIN/CIRC queue; untimed geometric preview | Integer 1–100% `SpeedL`/`AccL`, separate global override |

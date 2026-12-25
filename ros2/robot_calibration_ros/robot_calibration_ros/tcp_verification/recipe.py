@@ -4,6 +4,7 @@ import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from robot_application_toolkit.sequence_capabilities import describe_profile
 from robot_runtime_common.calibration_catalog import identifier, setup_name
 
 PHASES = {
@@ -139,6 +140,9 @@ class Preview:
         else:
             path = [start] + [s["tcp_m"] for s in p["steps"]]
         return dict(
+            capabilities=describe_profile(p["sequence_profile"])
+            if "sequence_profile" in p
+            else None,
             path_mode=mode,
             path_m=path,
             points=rows,

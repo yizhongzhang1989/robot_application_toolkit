@@ -52,8 +52,9 @@ class Job:
                 phase=run.phase,
                 index=run.index,
                 count=len(run.rows),
-                speed_l=run.speed_l,
-                acc_l=run.acc_l,
+                speed_l=getattr(run, "speed_l", None),
+                acc_l=getattr(run, "acc_l", None),
+                rate_feedback=getattr(run, "rate_feedback", []),
                 motion_completed=getattr(run, "report", {}).get("motion_completed", False) is True,
             )
             result["rows"] = measurements(run.rows.copy())

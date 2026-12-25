@@ -4,6 +4,7 @@ import math
 import time
 
 from robot_application_toolkit.motion_planning import matrix_pose
+from robot_application_toolkit.sequence_capabilities import validate_profile
 
 from .recipe import PHASES
 from .ros_sequence import checked_pose, mounting_pose
@@ -76,17 +77,13 @@ def near(actual, expected, tolerances):
 
 
 def capabilities(info):
-    profile = info.get("moveit_sequence")
-    if not isinstance(profile, dict) or profile.get("evidence_schema") != 1:
-        raise ValueError("控制器未提供标准 MoveIt sequence 及逐段实测证据接口")
+    profile = validate_profile(info.get("moveit_sequence"), len(info.get("joint_names", [])))
     result = {}
     for key, output in (
         ("velocity_scale", "limits"),
         ("acceleration_scale", "acceleration_limits"),
     ):
         bounds = profile[key]
-        if len(bounds) != 2 or not 0 < bounds[0] <= bounds[1] <= 1:
-            raise ValueError("无效的控制器倍率声明")
         result[output] = dict.fromkeys(PHASES, math.floor(bounds[1] * 100))
     return profile, dict(
         result,

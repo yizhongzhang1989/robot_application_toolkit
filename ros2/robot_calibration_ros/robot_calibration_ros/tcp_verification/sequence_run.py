@@ -4,6 +4,7 @@ import math
 import threading
 import time
 
+from robot_application_toolkit.sequence_capabilities import observed_rates
 from robot_calibration.capture import atomic_json
 from robot_runtime_common.tcp_catalog import digest
 
@@ -12,7 +13,6 @@ from .sequence_state import healthy, identity, tool_pose
 
 
 class SequenceRun:
-    speed_l = acc_l = None
     phase, index = "preflight", None
 
     def __init__(self, plan, compiled, client, action, cameras, board, folder, bound):
@@ -22,6 +22,7 @@ class SequenceRun:
         self.lock = threading.RLock()
         self.fault, self.receipt = None, None
         self.rows, self.frames = [], {}
+        self.rate_feedback = []
         self.cursor, self.previous_ms, self.pending = 0, -math.inf, None
         self.report = dict(
             status="running",
@@ -269,17 +270,7 @@ class SequenceRun:
                 or math.dist(actual, target) > 0.003
             ):
                 raise RuntimeError("实测 TCP 偏离已冻结的路径端点")
-            observed = sample.get("measured_speeds") or {}
-            native = observed.get("source") == "30004" and observed.get("samples", 0) > 0
-            for key in ("speed_l", "acc_l"):
-                value = observed.get(key)
-                if isinstance(value, list):
-                    value = value[0] if len(value) == 1 else None
-                setattr(
-                    self,
-                    key,
-                    value if native and type(value) is int and 1 <= value <= 100 else None,
-                )
+            self.rate_feedback = observed_rates(self.plan["sequence_profile"], sample)
             self.report["observations"].append(sample)
             for step_index in self.compiled.step_groups[self.cursor]:
                 self._step(self.plan["steps"][step_index], sample, actual)

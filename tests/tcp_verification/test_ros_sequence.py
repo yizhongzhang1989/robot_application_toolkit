@@ -30,6 +30,23 @@ def scene():
     )
     steps = cartesian_route(board, tcp["position"], tcp["orientation"])
     profile = dict(
+        evidence_schema=1,
+        planning_service="plan_sequence_path",
+        sequence_action="sequence_move_group",
+        start_tolerances=[1e-4] * 7,
+        rate_basis=dict(source="synthetic test configuration", units="test ratio"),
+        planned_trajectory_timing="timed_joint_trajectory",
+        collision_checked=True,
+        producer_heartbeat=True,
+        producer_heartbeat_timeout_s=1.0,
+        execution=dict(
+            planner="moveit2_pilz",
+            controller="follow_joint_trajectory",
+            cancel="goal_uuid",
+            completion="hold_and_release",
+            producer_loss="hold_and_release",
+        ),
+        observation=dict(source="test_actual_feedback", position="measured_joints_fk", rates=[]),
         group="arm",
         base_frame="base_link",
         link="mount",
@@ -71,6 +88,14 @@ def test_capacity_and_rate_rejections_are_explicit():
         compile_sequence(
             dict(profile, velocity_scale=[0.01, 0.5]), ["j"], [0.0], mount, tool, steps
         )
+
+
+def test_declared_resolution_and_path_type_reject_without_rounding():
+    mount, tool, _, steps, profile = scene()
+    with pytest.raises(ValueError, match="步长 10%"):
+        compile_sequence(dict(profile, scale_resolution=0.1), ["j"], [0.0], mount, tool, steps)
+    with pytest.raises(ValueError, match="请求 LIN.*CIRC"):
+        compile_sequence(dict(profile, planners=["CIRC"]), ["j"], [0.0], mount, tool, steps)
 
 
 def test_declared_start_pose_uses_joint_fk_and_preserves_native_observation():

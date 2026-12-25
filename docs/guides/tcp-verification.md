@@ -69,6 +69,10 @@ tcp_verification_node --mode hardware --config verification.json
 沿机器人基座 Z：正值在上方，零到点，负值在下方。工具可以是刚性的；页面没有吸嘴探测模式。
 四阶段（转移、接近、抬升、返回）的速度和加速度均可请求 1–100%，控制器预检决定可执行性。
 控制器能力、请求值和实际反馈分开显示，不用请求值填补缺失反馈。
+读取控制器范围或完成预览后，可展开“所选控制器的路径与执行能力”，查看路径类型、
+段数容量、连续连接、时间语义、碰撞检查、反馈来源及停止语义。M1 原生队列和
+Piper 当前驱动样条规划均不表示已经运行完整 MoveIt 2/Pilz。
+倍率反馈显示实际观测集合，例如 `{50, 100}%`，包含末段；不把混合值缩成一个倍率。
 
 点间路径可选 `straight`（原三段直线，默认）或 `rounded`（连续曲线）。旧配置缺少
 `path_mode` 时仍使用直线。曲线保留接近特征点的下半程竖直运动，上半程以相切圆弧
@@ -140,7 +144,9 @@ Piper 百分比基于 URDF/规划配置，M1 基于固件 SpeedL/AccL；不能�
 | `acknowledge(data, sha, job)` | 核对中断记录和实际停止释放，仅确认记录，不隐式重启运动 |
 
 `job.check()` 必须覆盖预检与执行，`job.attach(run)` 将取消连接到执行器的 `abort`。
-执行器需暴露 `phase/index/rows/speed_l/acc_l`；行记录提供 `index/nominal_m/measured_tcp_m`。
+执行器需暴露 `phase/index/rows`；通用执行器的 `rate_feedback` 提供声明的标签、单位、
+来源、样本数及实测值集合。旧适配器的 `speed_l/acc_l` 仅作兼容读取。
+行记录提供 `index/nominal_m/measured_tcp_m`。
 硬件完成结果必须包含匹配的 `plan_sha256`、`status=completed`、`position_verified=true`、
 完整 `completed` 记录以及 `stop_confirmed=true`。不支持的适配器直接拒绝，不回退演练。
 新适配器需自行完成控制权、互锁、终止、恢复、实际单位和实机验收。

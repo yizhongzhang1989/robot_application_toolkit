@@ -177,7 +177,7 @@ function controls(s) {
     reviewed=null; $('confirmed').checked=false; localError=''; render();
   };
 }
-function renderRates(chosen,device,running) {
+function renderRates(chosen,device,running,preview) {
   const button=$('inspect-rates');
   button.hidden=state.mode!=='hardware';
   button.disabled=inspecting||running||!device?.bound||!connected;
@@ -205,6 +205,30 @@ function renderRates(chosen,device,running) {
       '控制器未公布该模式的速度范围。预览时会按输入值请求整条路径预检。';
   }
   setText('rate-source',message);
+  const capabilities=rateCheck?.capabilities||preview?.capabilities;
+  $('sequence-capabilities').hidden=!capabilities;
+  const values=$('capability-values');
+  const stamp=JSON.stringify(capabilities||{});
+  if(values.dataset.stamp!==stamp){
+    values.replaceChildren();values.dataset.stamp=stamp;
+    const labels={implementation:'规划与执行',paths:'路径类型',capacity:'容量',blending:'连续连接',timing:'时间语义',collision:'碰撞检查',feedback:'实测来源',stopping:'停止与收尾',rate_basis:'倍率基准',rate_units:'倍率单位'};
+    for(const [key,label] of Object.entries(labels)){
+      if(!capabilities?.[key])continue;
+      const term=document.createElement('dt'),value=document.createElement('dd');
+      term.textContent=label;value.textContent=capabilities[key];values.append(term,value);
+    }
+  }
+}
+
+function rateFeedback(progress){
+  if(progress.rate_feedback?.length){
+    return ' · 控制器反馈 '+progress.rate_feedback.map(field=>field.label+' '+
+      (field.values.length===1?field.values[0]:'{'+field.values.join(', ')+'}')+field.unit).join(' / ');
+  }
+  // Compatibility for records from the retired model-specific adapter.
+  return progress.speed_l!=null||progress.acc_l!=null ? ' · 固件实测 SpeedL '+
+    (progress.speed_l==null?'—':progress.speed_l+'%')+' / AccL '+
+    (progress.acc_l==null?'—':progress.acc_l+'%') : '';
 }
 function config() {
   const data={point_distance_mm:$('point-distance').valueAsNumber,path_mode:$('path-mode').value,speeds:{},accelerations:{}};
@@ -240,7 +264,7 @@ function render() {
   const same=JSON.stringify(chosen)===draftKey;
   const matchesPreview=p && same && Object.keys(bindings).every(k=>chosen[k]===s.config[k]);
   const device=equipment?.robots.find(r=>r.id===chosen.robot);
-  renderRates(chosen,device,running);
+  renderRates(chosen,device,running,matchesPreview?p:null);
   const active=equipment?.active;
   const mount=active?.cameras[chosen.camera]?.extrinsics;
   const blocked=!Number.isFinite(chosen.point_distance_mm)?'请输入有效的特征点距离（mm）':sim?'':devicesError || (!equipment?'等待设备目录':
@@ -287,7 +311,7 @@ function render() {
   const key=({probe_limit:'probe',position:'approach'})[pr.phase]||pr.phase;
   setText('phase',(s.phases[key]||({preflight:'执行前复核',path:'连续路径',held:'保持接触'})[key]||'路线预览')+
     (pr.index!=null?' · ID '+pr.index:'')+(s.phases[key]?' · 请求速度 '+s.config.speeds[key]+'% / 加速度 '+s.config.accelerations[key]+'%':'')+
-    (!sim && (pr.speed_l!=null || pr.acc_l!=null)?' · 固件实测 SpeedL '+(pr.speed_l==null?'—':pr.speed_l+'%')+' / AccL '+(pr.acc_l==null?'—':pr.acc_l+'%'):''));
+    (!sim?rateFeedback(pr):''));
   setText('source',sim?'模拟数据':pr.run||p?.source||'');
   for(const k of Object.keys(s.phases)) $('row-'+k).classList.toggle('active',running&&k===key);
   setText('meaning',sim?'合成基座坐标；没有实测偏差。':

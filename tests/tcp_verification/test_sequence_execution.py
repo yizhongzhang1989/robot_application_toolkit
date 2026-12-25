@@ -81,7 +81,7 @@ def test_feature_needs_observed_lift_and_duplicate_return_shares_last_measuremen
     run.consume(evidence)
     assert run.cursor == 2 and run.phase == "return"
     assert len(run.rows) == 1 and run.rows[0]["lift_timestamp_ms"] == 1100
-    assert run.speed_l is None and run.acc_l is None
+    assert run.rate_feedback == []
     assert not run.report["position_verified"]  # observations alone are not success
     assert run.retired.is_set() and run.report["motion_completed"]
 
@@ -326,7 +326,9 @@ def test_generic_preflight_reobserves_board_without_adding_unreviewed_features(
         )
         for key in ("robot", "camera", "monitor")
     }
-    info = dict(backend="hardware", instance_id="synthetic", moveit_sequence=profile)
+    info = dict(
+        backend="hardware", instance_id="synthetic", moveit_sequence=profile, joint_names=names
+    )
     client = SimpleNamespace(info=lambda: info, _node=None, server_instance="synthetic")
     requests = []
 

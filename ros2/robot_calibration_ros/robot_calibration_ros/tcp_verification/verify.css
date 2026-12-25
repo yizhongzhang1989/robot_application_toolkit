@@ -46,6 +46,10 @@ summary{font-weight:600}
 .row.over .rate-range{color:#9b3719}
 .row.over input[type=number]{border-color:#cb693d;background:#fff6ee}
 #rate-source:empty{display:none}
+#sequence-capabilities{margin-top:10px;font-size:12px}
+#sequence-capabilities summary{cursor:pointer}
+#capability-values dt{font-weight:600;margin-top:8px}
+#capability-values dd{margin:2px 0;overflow-wrap:anywhere}
 .actions button{width:100%;color:var(--accent);padding:10px;border-color:var(--accent)}
 #review{margin:13px 0;font-size:12px;gap:6px}
 #execute{background:var(--accent);color:white}

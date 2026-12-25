@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from industry_cv_ros.image_source import RosImageSource
 from robot_application_toolkit.moveit_client import MoveItSequenceClient
 from robot_application_toolkit.ros_state import RosRobotClient
+from robot_application_toolkit.sequence_capabilities import describe_profile, sequence_endpoint
 from robot_calibration.capture import atomic_json
 from robot_runtime_common.processes import ComponentLock
 from robot_runtime_common.tcp_catalog import digest
@@ -98,7 +99,13 @@ class SequenceBackend:
         if info.get("backend") != "hardware":
             raise ValueError("所选机器人并非真机控制器")
         profile, rates = capabilities(info)
-        return dict(robot=robot, instance=info["instance_id"], path=rates, sequence=profile)
+        return dict(
+            robot=robot,
+            instance=info["instance_id"],
+            path=rates,
+            sequence=profile,
+            capabilities=describe_profile(profile),
+        )
 
     def marker(self, namespace):
         # Retain the existing marker name so migration cannot hide interruptions.
@@ -198,8 +205,8 @@ class SequenceBackend:
             mount, pose = tool_pose(state, entry["definition"], profile)
             action = MoveItSequenceClient(
                 client._node,
-                planning_service=namespace + "/" + profile["planning_service"],
-                sequence_action=namespace + "/" + profile["sequence_action"],
+                planning_service=sequence_endpoint(namespace, profile["planning_service"]),
+                sequence_action=sequence_endpoint(namespace, profile["sequence_action"]),
             )
             stack.callback(action.close)
             if not action.ready(3):

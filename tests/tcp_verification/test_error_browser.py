@@ -77,6 +77,46 @@ def test_dashboard_preserves_backend_details_and_explains_transport_errors():
 
 
 @pytest.mark.skipif(os.getenv("ROBOT_TEST_BROWSER") != "1", reason="requires Chromium")
+def test_dashboard_shows_declared_execution_and_all_observed_rates_without_html():
+    from playwright.sync_api import expect, sync_playwright
+    from robot_application_toolkit.sequence_capabilities import describe_profile
+    from test_ros_sequence import scene
+
+    app = Console(Rehearsal(), "capabilities_display_test")
+    web = CalibrationWeb(app, "127.0.0.1", 0, root_path="/verify", api_prefix="/api/verify/")
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            page = browser.new_page()
+            page.goto(f"http://127.0.0.1:{web.server.server_port}")
+            expect(page.locator("#point-distance")).to_have_value("0")
+            capabilities = describe_profile(scene()[-1])
+            capabilities["rate_basis"] = '<img src=x onerror="window.injected=true">'
+            text = page.evaluate(
+                """capabilities=>{
+                renderRates(config(),null,false,{capabilities});
+                return rateFeedback({rate_feedback:[
+                  {label:'SpeedL',values:[50,100],unit:'%'},
+                  {label:'AccL',values:[50],unit:'%'}]});
+            }""",
+                capabilities,
+            )
+            assert text == " · 控制器反馈 SpeedL {50, 100}% / AccL 50%"
+            page.locator("#sequence-capabilities summary").click()
+            expect(page.locator("#capability-values")).to_contain_text("MoveIt 2 / Pilz")
+            expect(page.locator("#capability-values")).to_contain_text("FollowJointTrajectory")
+            assert page.locator("#capability-values img").count() == 0
+            assert page.evaluate("window.injected===undefined")
+            page.evaluate("renderRates(config(),null,false,null)")
+            expect(page.locator("#sequence-capabilities")).to_be_hidden()
+            assert page.evaluate("rateFeedback({speed:100,acceleration:100})") == ""
+            browser.close()
+    finally:
+        web.close()
+        app.close()
+
+
+@pytest.mark.skipif(os.getenv("ROBOT_TEST_BROWSER") != "1", reason="requires Chromium")
 @pytest.mark.parametrize(
     "outcome",
     [

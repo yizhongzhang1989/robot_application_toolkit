@@ -43,7 +43,9 @@ def compile_sequence(profile, joint_names, start_positions, mount, tool, steps):
         # CartesianSegment validates the full finite, normalized pose and rates.
         primitive = {"MovL": "LIN", "Arc": "CIRC"}.get(step.get("interpolation", "MovL"))
         if primitive not in profile.get("planners", []):
-            raise ValueError("Selected controller does not support this path primitive")
+            raise ValueError(
+                f"第 {index + 1} 步请求 {primitive}，控制器仅支持 {profile.get('planners', [])}"
+            )
         if any(
             type(step[k]) is not int or not 1 <= step[k] <= 100 for k in ("speed", "acceleration")
         ):
@@ -87,10 +89,21 @@ def compile_sequence(profile, joint_names, start_positions, mount, tool, steps):
                 or not 0 < bounds[0] <= scale <= bounds[1] <= 1
             ):
                 raise ValueError(
-                    "Requested phase rate is outside the selected controller capability"
+                    f"第 {index + 1} 步（{step.get('phase')}）{key} rate={scale * 100:g}%，"
+                    f"超出控制器声明范围 {bounds}（比例 0–1）"
                 )
-        if cp and profile.get("blending") != "tangent_only":
-            raise ValueError("Selected controller does not advertise tangent sequence transitions")
+            resolution = profile.get("scale_resolution")
+            if resolution and not math.isclose(
+                scale / resolution, round(scale / resolution), abs_tol=1e-8
+            ):
+                raise ValueError(
+                    f"第 {index + 1} 步 {key}={scale * 100:g}%，"
+                    f"不符合控制器倍率步长 {resolution * 100:g}%"
+                )
+        if cp and profile.get("blending") not in ("tangent_only", "radius"):
+            raise ValueError(
+                f"第 {index + 1} 步要求连续连接，控制器仅声明 {profile.get('blending')}"
+            )
         items.append(item)
         groups.append([index])
         blends.append(bool(cp))
@@ -98,7 +111,10 @@ def compile_sequence(profile, joint_names, start_positions, mount, tool, steps):
         previous_p, previous_r = item.position, orientation
     low, high = profile.get("min_items"), profile.get("max_items")
     if type(low) is not int or type(high) is not int or not 1 <= low <= len(items) <= high:
-        raise ValueError("Frozen route is outside the selected sequence item capacity")
+        raise ValueError(
+            f"路径共 {len(items)} 段，控制器 capacity 为 {low}–{high} 段；"
+            "请减少本轮特征点或选择支持该容量的控制器"
+        )
     if blends[-1]:
         raise ValueError("The final return must be an exact stop")
     for index, blend in enumerate(blends):
