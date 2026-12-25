@@ -75,6 +75,13 @@ def validate_profile(profile, joint_count):
         and len(set(planners)) == len(planners),
         "缺少有效的路径类型声明",
     )
+    single = profile.get("single_item_planners", planners)
+    require(
+        isinstance(single, list)
+        and all(p in planners for p in single)
+        and (lo > 1 or bool(single)),
+        "单段路径类型声明无效",
+    )
     require(profile.get("blending") in ("none", "tangent_only", "radius"), "连接方式未声明")
     require(type(profile.get("collision_checked")) is bool, "碰撞检查能力未声明")
     basis = profile.get("rate_basis")
@@ -134,7 +141,12 @@ def describe_profile(profile):
     return dict(
         implementation=PLANNERS[execution["planner"]] + " → " + EXECUTORS[execution["controller"]],
         paths=" / ".join(profile["planners"]),
-        capacity=f"{low}–{high} 段；" + ("支持单段" if low == 1 else f"单段不支持，至少 {low} 段"),
+        capacity=f"{low}–{high} 段；"
+        + (
+            "支持单段 " + "/".join(profile.get("single_item_planners", profile["planners"]))
+            if low == 1
+            else f"单段不支持，至少 {low} 段"
+        ),
         blending=blending[profile["blending"]],
         timing="固件决定运动时序"
         if profile["planned_trajectory_timing"] == "untimed_geometry"

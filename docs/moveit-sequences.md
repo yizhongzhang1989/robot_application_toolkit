@@ -66,6 +66,7 @@ The existing read-only `info.moveit_sequence` profile declares:
 | --- | --- |
 | `planning_service`, `sequence_action` | Relative to the bound robot namespace, or explicit absolute ROS endpoints |
 | `min_items`, `max_items`, `planners`, `blending` | Sequence capacity, path primitives and transition semantics |
+| `single_item_planners` | Optional subset of primitives supported for exactly one item; absent means the declared planner set |
 | `velocity_scale`, `acceleration_scale`, `scale_resolution` | Admissible scaling intervals and optional quantization; requests are rejected, never rounded or clamped |
 | `rate_basis` | Explicit reference source and units; not measured maximum performance |
 | `execution.planner` | `driver_native_geometry`, `driver_joint_spline`, or `moveit2_pilz` |
@@ -77,11 +78,28 @@ The existing read-only `info.moveit_sequence` profile declares:
 
 The task validates this contract before acquisition/planning. Missing or
 contradictory declarations require a driver update, not a silent legacy fallback.
-M1 declares 2–1024 items, LIN/CIRC, tangent-only transitions and 1–100% integer
-rates. Piper declares 1–1024 items, LIN/CIRC and tangent-only transitions.
+M1 declares 1–1024 items, LIN/CIRC, tangent-only transitions and 1–100% integer
+rates. Its `single_item_planners: [LIN]` declaration distinguishes native single
+MovL execution from the unchanged 2–1024-item native curve queue; no duplicate
+item is added. Single LIN accepts axial tool offsets and supported yaw motion;
+an eccentric offset combined with yaw change is rejected because a flange line
+does not produce a straight constrained-point path. Piper declares 1–1024 items,
+LIN/CIRC and tangent-only transitions.
 Both explicitly declare no collision checking. These facts appear in the
 dashboard's expandable capability display and are frozen with every preview.
 Changing a declaration invalidates the reviewed execution binding.
+
+The M1 controller dashboard uses `single_tcp_request` to express its selected
+tool and reference frame with the same standard service/action as verification.
+This shared helper performs rigid transforms only; the provider owns IK and
+path checks. The dashboard gateway retains the original action UUID under the
+consumed preview ID and supervises browser liveness. Reopening a page or querying
+an old result never renews that producer or resubmits the goal.
+
+M1 simulation has a separate, simulation-only single LIN/CIRC provider using
+the shared joint-spline planner and JTC. Its reference rates are explicit
+simulation settings and its observations are actual simulated controller state;
+it declares no firmware rate observations. It cannot be constructed for hardware.
 
 Driver-normalized `observed_rates` records contain `source`, positive integer
 `samples`, and `values` mapping declared keys to all observed numeric values.

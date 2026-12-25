@@ -117,6 +117,10 @@ def compile_sequence(profile, joint_names, start_positions, mount, tool, steps):
         )
     if blends[-1]:
         raise ValueError("The final return must be an exact stop")
+    if len(items) == 1:
+        primitive = "CIRC" if items[0].via is not None else "LIN"
+        if primitive not in profile.get("single_item_planners", profile["planners"]):
+            raise ValueError(f"控制器不支持单段 {primitive}；请核对其单段路径能力")
     for index, blend in enumerate(blends):
         if blend:
             # The old geometric route's 0/100 marker is only a stop/tangent flag.
