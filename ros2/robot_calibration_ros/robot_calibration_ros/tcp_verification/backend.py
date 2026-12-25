@@ -19,6 +19,10 @@ class Backend(Protocol):
 
 
 def load_backend(name, source):
+    if name == "moveit_sequence":
+        from .sequence_backend import SequenceBackend
+
+        return SequenceBackend(source)
     if name == "m1pro":
         from .adapters.m1.backend import M1Backend
 

@@ -148,7 +148,7 @@ def main():
         if not args.config:
             parser.error("--config is required in hardware mode")
         source = FileSource.load(args.config)
-        backend = load_backend(source.config["adapter"], source)
+        backend = load_backend(source.config.get("adapter", "moveit_sequence"), source)
         station = source.station
     else:
         backend, station = Rehearsal(viewer_assets=args.viewer_assets), args.station_id

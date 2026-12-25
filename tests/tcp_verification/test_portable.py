@@ -75,9 +75,13 @@ def test_standalone_import_and_assets_do_not_load_station_or_dobot(tmp_path):
 import importlib.abc, sys
 class Block(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, *args):
-        if fullname.split('.')[0] in {'mmc_coin_battery_station', 'station_runtime', 'dobot_control'}:
+        if fullname.split('.')[0] in {
+            'mmc_coin_battery_station', 'station_runtime',
+            'dobot_control', 'piper_control', 'nero_control'
+        }:
             raise RuntimeError('reverse/optional dependency: ' + fullname)
 sys.meta_path.insert(0, Block())
+from robot_calibration_ros.tcp_verification.sequence_backend import SequenceBackend
 from robot_calibration_ros.tcp_verification.node import Rehearsal
 from robot_calibration_ros.tcp_verification.session import Console
 from robot_calibration_ros.tcp_verification.recipe import DEFAULTS

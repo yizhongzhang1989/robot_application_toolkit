@@ -6,7 +6,7 @@ const pose=p=>new T.Matrix4().compose(new T.Vector3(...p.position),
   new T.Quaternion(...p.orientation),new T.Vector3(1,1,1));
 const matrix=m=>Array.from({length:4},(_,i)=>[0,1,2,3].map(j=>m.elements[j*4+i]));
 
-export function start(read,setText){
+export function start(read,setText,fetchChecked){
   const scene=new CalibrationScene($('robot-3d'),$('world'),text=>setText('model-status',text));
   $('reset').onclick=()=>scene.reset();
   const path=new T.Group();
@@ -60,7 +60,14 @@ export function start(read,setText){
       setText('model-status','演练 · 合成基座坐标，非实时反馈');
       return;
     }
-    if(!valid){scene.invalidate();setText('tip','');return;}
+    if(!valid){
+      scene.invalidate();setText('tip','');
+      setText('model-status','机器人显示不可用：'+(!robot?'所选机器人未出现在设备目录':
+        !feedback?'尚未收到机器人状态':!feedback.connected?'机器人未连接':
+        feedback.errors?.length?feedback.errors.join('；'):feedback.stop_unconfirmed?'停止尚未确认':
+        feedback.recovery_required?'控制器要求恢复':'状态缺少 TCP 位姿或工具坐标'));
+      return;
+    }
     const edges=[],cameras=[];
     if(matched){
       const flange=pose(feedback.tcp_pose).multiply(pose(frame.tool).invert());
@@ -98,13 +105,13 @@ export function start(read,setText){
       if(!current.state)return;
       let live=[];
       if(current.state.mode==='hardware'){
-        const res=await fetch('/api/verify/live',{signal:AbortSignal.timeout(500),cache:'no-store'});
-        if(!res.ok)throw Error();
+        const res=await fetchChecked('/api/verify/live',{signal:AbortSignal.timeout(500),cache:'no-store'});
         live=await res.json();
       }
       draw(read(),live);
-    } catch {
+    } catch(e) {
       scene.invalidate();tip.visible=stem.visible=false;setText('tip','');
+      setText('model-status','机器人显示更新失败：'+e.message);
     } finally {setTimeout(tick,100);}
   }
   tick();

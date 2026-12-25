@@ -94,6 +94,36 @@ def sample(source, count=1):
     return frames
 
 
+def sample_after(source, not_before, check, *, count=5, timeout_s=3.0):
+    """Require source-timestamped frames newer than a confirmed physical stop.
+
+    A frame can satisfy the ordinary age limit while still predating the stop.
+    RosImageSource expresses the source header time on the local monotonic clock.
+    This is one bounded acquisition, not a retry of a failed board comparison.
+    """
+    frames, sequence = [], 0
+    deadline = time.monotonic() + timeout_s
+    while len(frames) < count:
+        check()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(f"停止后新图像不足：已收到 {len(frames)}/{count} 帧")
+        try:
+            frame = source.read(
+                after_sequence=sequence, timeout_s=min(0.15, remaining), max_age_s=0.35
+            )
+        except TimeoutError:
+            continue
+        stamp = frame.received_monotonic
+        if not math.isfinite(stamp) or stamp > time.monotonic() or frame.sequence <= sequence:
+            raise ValueError("停止后复核图像的时间戳或帧序号无效")
+        sequence = frame.sequence
+        if stamp > not_before:
+            frames.append(frame)
+    check()
+    return frames
+
+
 def stationary(reader):
     deadline = time.monotonic() + 3
     while True:

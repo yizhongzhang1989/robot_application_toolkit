@@ -347,7 +347,19 @@ public:
           if (stop_recovery_supported_ && !fault_.empty())
             throw std::runtime_error("Explicit stop recovery required before changing enable state");
           py::gil_scoped_acquire gil;
-          backend_.attr("enable")(req->data); sample();
+          if (py::hasattr(backend_, "enable_observed")) {
+            // Optional cooperative observation during blocking diagnostics.
+            // The backend must invoke this synchronously on this service
+            // thread; every publication comes from a new backend.read().
+            // No command gate or freshness threshold is changed.
+            auto observe = py::cpp_function([this]() {
+              sample(); last_read_ = now(); publish();
+            });
+            backend_.attr("enable_observed")(req->data, observe);
+          } else {
+            backend_.attr("enable")(req->data);
+          }
+          sample();
           if (req->data && (!connected_ || !enabled_ || !ready_)) throw std::runtime_error("Enable not confirmed");
           fault_.clear(); command_ = held_ = position_; armed_ = req->data; stopping_ = false; heartbeat_ = now();
           res->success = true;
@@ -396,7 +408,13 @@ public:
       if (!passive_observer_ || armed_ || claimed_ || ready_ || switch_pending_) inhibit();
       active_ = false;
       return CallbackReturn::SUCCESS;
-    } catch (...) { return CallbackReturn::ERROR; }
+    } catch (const std::exception & e) {
+      RCLCPP_ERROR(rclcpp::get_logger("python_hardware"), "Deactivate: %s", e.what());
+      return CallbackReturn::ERROR;
+    } catch (...) {
+      RCLCPP_ERROR(rclcpp::get_logger("python_hardware"), "Deactivate: unknown stop failure");
+      return CallbackReturn::ERROR;
+    }
   }
   CallbackReturn on_cleanup(const rclcpp_lifecycle::State &) override { close(); return CallbackReturn::SUCCESS; }
   CallbackReturn on_shutdown(const rclcpp_lifecycle::State &) override { close(); return CallbackReturn::SUCCESS; }

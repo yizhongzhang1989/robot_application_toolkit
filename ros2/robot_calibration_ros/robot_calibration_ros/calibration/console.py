@@ -468,14 +468,19 @@ class CalibrationConsole(TeachingWorkflow):
                     ok, encoded = cv2.imencode(".jpg", pixels, [cv2.IMWRITE_JPEG_QUALITY, 80])
                     if ok:
                         with self.preview_lock:
+                            entry["error"] = ""
                             entry["image"] = (
                                 frame.received_at_unix,
                                 sequence,
                                 encoded.tobytes(),
                                 frame.image.shape[1::-1],
                             )
-                except (TimeoutError, RuntimeError):
-                    pass
+                    else:
+                        with self.preview_lock:
+                            entry["error"] = "JPEG 图像编码失败"
+                except (TimeoutError, RuntimeError) as exc:
+                    with self.preview_lock:
+                        entry["error"] = str(exc) or type(exc).__name__
         finally:
             # Remove before closing: a new viewer cannot revive an expiring subscription.
             with self.preview_lock:
@@ -1044,17 +1049,40 @@ class CalibrationConsole(TeachingWorkflow):
             preview = self._camera_image(camera_id)
             if preview and 0 <= time.time() - preview[0] < 0.5:
                 return 200, preview[2], "image/jpeg"
-            return 503, b"{}", "application/json"
+            camera = self.catalog().get(camera_id)
+            with self.preview_lock:
+                error = self.camera_previews.get(camera_id, {}).get("error")
+            if not camera:
+                error = "相机未出现在 ROS 设备目录中"
+            elif preview:
+                error = f"图像年龄 {time.time() - preview[0]:.3f} s，不在有效范围 [0, 0.500) s" + (
+                    f"；{error}" if error else ""
+                )
+            elif not error:
+                error = "尚未收到可显示的 ROS 图像或健康状态"
+            return (
+                503,
+                json.dumps({"error": f"相机 {camera_id}：{error}"}, ensure_ascii=False).encode(),
+                "application/json",
+            )
         if path == "/api/calibration/preview.jpg":
             with self.lock:
                 preview = self.image
             if preview and 0 <= time.time() - preview[0] < 0.5:
                 return 200, preview[2], "image/jpeg"
-            return 503, b"{}", "application/json"
+            return (
+                503,
+                json.dumps({"error": "当前标定相机未提供有效期 0.5 s 内的图像"}).encode(),
+                "application/json",
+            )
         if path == "/api/calibration/board.jpg":
             if self.overlay and 0 <= time.time() - self.overlay[0] < 0.5:
                 return 200, self.overlay[1], "image/jpeg"
-            return 503, b"{}", "application/json"
+            return (
+                503,
+                json.dumps({"error": "尚无有效期 0.5 s 内的标定板检测叠加图"}).encode(),
+                "application/json",
+            )
         if path.startswith("/calibration-assets/web/"):
             name = path.removeprefix("/calibration-assets/web/")
             if name not in {

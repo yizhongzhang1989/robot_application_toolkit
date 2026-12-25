@@ -95,7 +95,7 @@ class Ros2ManagedControllerMixin:
             joint_goal_tolerances=tolerances,
         )
 
-    def _submit(self, plan, kind, epoch, *, joint_goal_tolerances=None):
+    def _submit(self, plan, kind, epoch, *, joint_goal_tolerances=None, feedback_callback=None):
         with self._lock:
             self._ready()
             if epoch != self._epoch:
@@ -126,6 +126,7 @@ class Ros2ManagedControllerMixin:
                         self._motion_joint_tolerances,
                         self.goal_velocity_tolerance,
                         self.goal_timeout,
+                        **({"feedback_callback": feedback_callback} if feedback_callback else {}),
                     )
             except Exception:
                 # An accepted goal can outlive a lost acknowledgement. Close the

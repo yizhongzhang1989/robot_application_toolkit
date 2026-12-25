@@ -17,11 +17,25 @@ function showError(message) {
   $('error').hidden=!message;
 }
 async function request(name, body) {
-  const response=await fetch(api+name,body ? {method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify(body)} : {cache:'no-store',signal:AbortSignal.timeout(2500)});
-  const data=await response.json();
-  if (!response.ok) throw Error(data.error || response.statusText);
+  const response=await fetchChecked(api+name,body ? {method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(body),...(name==='heartbeat'?{signal:AbortSignal.timeout(900)}:{})}
+    : {cache:'no-store',signal:AbortSignal.timeout(2500)});
+  let data;
+  try{data=await response.json();}
+  catch{throw Error(name+'：节点返回了无效的 JSON 响应');}
   return data;
+}
+async function fetchChecked(url,options){
+  let response;
+  try{response=await fetch(url,options);}
+  catch(e){throw Error(url+'：'+(e.name==='TimeoutError'?'请求超时，未收到节点响应':
+    e.name==='AbortError'?'请求已中断':e.message||'网络连接失败'));}
+  if(!response.ok){
+    let detail='';
+    try{const data=await response.json();detail=data.error||data.message||'';}catch{}
+    throw Error(url+'：'+(detail||'服务端未返回详细原因')+'（HTTP '+response.status+' '+response.statusText+'）');
+  }
+  return response;
 }
 let equipment=null, stopKey=null, devicesError='', displayKey='';
 const phaseLabel={lift:'抬升',traverse:'转移',position:'到位',return:'返回',probe:'探测'};
@@ -112,9 +126,8 @@ async function stream(){
   const tag=displayKey;
   try{
     if(!document.hidden && tag.startsWith('live:')){
-      const res=await fetch('/api/calibration/cameras/'+encodeURIComponent(tag.slice(5))+'/preview.jpg',
+      const res=await fetchChecked('/api/calibration/cameras/'+encodeURIComponent(tag.slice(5))+'/preview.jpg',
         {cache:'no-store',signal:AbortSignal.timeout(900)});
-      if(!res.ok)throw Error();
       const data=await res.blob();
       if(tag!==displayKey)return;
       if(frameURL)URL.revokeObjectURL(frameURL);
@@ -122,8 +135,8 @@ async function stream(){
       $('frame').src=frameURL;$('frame').hidden=false;
       setText('image-status','实时 · '+tag.slice(5));
     }
-  }catch{
-    if(tag===displayKey){$('frame').hidden=true;setText('image-status','等待新鲜图像');}
+  }catch(e){
+    if(tag===displayKey){$('frame').hidden=true;setText('image-status','相机图像不可用：'+e.message);}
   }finally{setTimeout(stream,state?.status==='executing'?220:145);}
 }
 function controls(s) {
@@ -188,7 +201,7 @@ function renderRates(chosen,device,running) {
   if(rateCheck && !profile)message='该控制器没有声明所选运动方式。';
   if(profile){
     const sources=Object.entries(profile.sources).map(([k,v])=>k+' '+v+'%').join('，');
-    message=profile.advertised ? sources+'。实际以整条路径预检为准。' :
+    message=profile.advertised ? sources+'。实际以整条路径预检为准。'+(rateCheck.sequence?.rate_basis?.source ? ' 倍率基准：'+rateCheck.sequence.rate_basis.source : '') :
       '控制器未公布该模式的速度范围。预览时会按输入值请求整条路径预检。';
   }
   setText('rate-source',message);
@@ -248,7 +261,7 @@ function render() {
   setText('preview',sim?'生成演练路线':'识别特征点并预览');
   $('confirmed').disabled=!ready;
   $('execute').disabled=!ready||!$('confirmed').checked;
-  setText('execute',sim?'开始路线演练':'使能并执行验证');
+  setText('execute',sim?'开始路线演练':'执行验证');
   setText('reviewText',sim?'已核对演练路线、距离、速度和加速度':'已核对路线、距离、速度、加速度和现场全程间隙');
   setText('active',sim?'合成板面 · 不连接机器人和相机':active?
     '已启用 '+active.manifest.setup_id+' · '+active.manifest.version.slice(0,12):'请先在标定中心启用参数版本');
@@ -261,7 +274,7 @@ function render() {
     '预检图像在执行前冻结，运行中请保持板面固定。');
   const caps=Object.values(p?.limits||{});
   const uniformPath=p && caps.length && caps.every(v=>v===caps[0]);
-  const speedNote=uniformPath?'控制器声明的连续直线上限为 '+caps[0]+'%。':
+  const speedNote=uniformPath?'控制器声明的路径速度上限为 '+caps[0]+'%。':
     '控制器声明上限 · '+Object.entries(p?.limits||{}).map(([k,v])=>s.phases[k]+' '+v+'%').join(' / ');
   const sameRobot=p && s.config.robot===chosen.robot;
   setText('speedNote',sameRobot && !sim && caps.length ? speedNote : '速度与加速度分别可设 1–100%，按原值预检。');
@@ -273,8 +286,8 @@ function render() {
   setText('quality',p?p.legs+' 步 · 距离 '+p.point_distance_mm+' mm · 倾角 '+p.tilt+'°'+(p.rms!=null?' · RMS '+p.rms.toFixed(3)+' px':''):'');
   const key=({probe_limit:'probe',position:'approach'})[pr.phase]||pr.phase;
   setText('phase',(s.phases[key]||({preflight:'执行前复核',path:'连续路径',held:'保持接触'})[key]||'路线预览')+
-    (pr.index!=null?' · ID '+pr.index:'')+(s.phases[key]?' · 请求 SpeedL '+s.config.speeds[key]+'% / AccL '+s.config.accelerations[key]+'%':'')+
-    (!sim && pr.phase?' · 最近一段反馈 SpeedL '+(pr.speed_l==null?'—':pr.speed_l+'%')+' / AccL '+(pr.acc_l==null?'—':pr.acc_l+'%'):''));
+    (pr.index!=null?' · ID '+pr.index:'')+(s.phases[key]?' · 请求速度 '+s.config.speeds[key]+'% / 加速度 '+s.config.accelerations[key]+'%':'')+
+    (!sim && (pr.speed_l!=null || pr.acc_l!=null)?' · 固件实测 SpeedL '+(pr.speed_l==null?'—':pr.speed_l+'%')+' / AccL '+(pr.acc_l==null?'—':pr.acc_l+'%'):''));
   setText('source',sim?'模拟数据':pr.run||p?.source||'');
   for(const k of Object.keys(s.phases)) $('row-'+k).classList.toggle('active',running&&k===key);
   setText('meaning',sim?'合成基座坐标；没有实测偏差。':
@@ -357,7 +370,7 @@ $('confirmed').onchange=render;
 $('execute').onclick=()=>send('execute');
 $('stop').onclick=async()=>{
   token=null;
-  try{await request('stop',{});await refresh();}catch(e){showError('停止未确认：'+e.message);}
+  try{await request('stop',{});await refresh();}catch(e){localError='停止未确认：'+e.message;render();}
 };
 $('image-source').onchange=render;
 $('stop-reviewed').onchange=render;
@@ -366,15 +379,40 @@ function runningState(status){return ['previewing','executing','stopping','check
 setInterval(equipmentPoll,3000);
 stream();
 import('/views.js').then(module=>module.start(()=>({state,equipment,choice:state?config():null,
-    reviewed:state&&JSON.stringify(config())===draftKey}),setText)).catch(e=>{
+    reviewed:state&&JSON.stringify(config())===draftKey}),setText,fetchChecked)).catch(e=>{
   setText('model-status','3D 暂不可用：'+e.message);
 });
-setInterval(async()=>{
+let heartbeatPending=null;
+function heartbeatSessionEnded(snapshot,sha){
+  if(!sha || snapshot.sha!==sha)return false;
+  if(snapshot.status==='completed')return snapshot.progress?.stop_confirmed===true &&
+    snapshot.progress?.pending!==true;
+  if(snapshot.status==='rehearsed')return snapshot.mode==='sim';
+  return ['failed','interrupted','stopping'].includes(snapshot.status);
+}
+async function heartbeat(){
   const owner=token;
-  if(!owner)return;
+  const sha=state?.sha;
+  if(!owner || heartbeatPending===owner)return;
+  heartbeatPending=owner;
   try {await request('heartbeat',{token:owner});}
-  catch {if(token===owner) token=null;}
-},300);
+  catch(e){
+    if(token!==owner)return;
+    let snapshot,lookupError='';
+    try{snapshot=await request('state');}catch(failure){lookupError='；终态核对失败：'+failure.message;}
+    // A normal completion can invalidate a heartbeat before the next state poll.
+    // Check the same reviewed task, and never let an old reply retire a new owner.
+    if(token!==owner)return;
+    token=null;
+    if(snapshot && heartbeatSessionEnded(snapshot,sha)){
+      await refresh();
+      return;
+    }
+    localError='执行心跳失败，未能确认本次任务已结束；请核实停止状态：'+e.message+lookupError;
+    render();
+  }finally{if(heartbeatPending===owner)heartbeatPending=null;}
+}
+setInterval(heartbeat,300);
 window.addEventListener('pagehide',()=>{if(token)navigator.sendBeacon(api+'stop',new Blob(['{}'],{type:'application/json'}));});
 async function poll(){await refresh();setTimeout(poll,450);}
 poll();

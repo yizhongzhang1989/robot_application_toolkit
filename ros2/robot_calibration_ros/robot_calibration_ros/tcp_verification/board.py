@@ -11,6 +11,10 @@ from robot_calibration import CameraCalibration
 MAX_BOARD_SHIFT_M = 0.0005
 
 
+class BoardObservationUnstable(ValueError):
+    """A capture batch has not settled; distinct from a stable changed board."""
+
+
 class Board:
     def __init__(self, toolkit, bundle, camera_id, robot_id):
         camera = bundle["cameras"][camera_id]
@@ -86,7 +90,11 @@ class Board:
             raise ValueError("Incomplete board geometry")
         errors = np.linalg.norm(current - saved, axis=1)
         if not np.isfinite(errors).all() or errors.max() > MAX_BOARD_SHIFT_M:
-            raise ValueError(f"Board moved or pose uncertain: {errors.max() * 1000:.3f} mm")
+            raise ValueError(
+                "标定板移动或位姿估计不稳定（Board moved or pose uncertain）："
+                f"最大偏差 {errors.max() * 1000:.3f} mm，允许 {MAX_BOARD_SHIFT_M * 1000:.3f} mm；"
+                f"最大偏差角点 ID={int(np.argmax(errors))}"
+            )
         return float(errors.max())
 
     def verify_geometry(self, view):
@@ -135,7 +143,10 @@ class Board:
             ),
         )
         ref = readings[best]
-        scatter = max(self.check(ref, item) for item in readings)
+        try:
+            scatter = max(self.check(ref, item) for item in readings)
+        except ValueError as exc:
+            raise BoardObservationUnstable(str(exc)) from exc
         seen = {}
         for frame, item in zip(frames, readings, strict=True):
             obs = item["observation"]

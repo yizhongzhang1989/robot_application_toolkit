@@ -282,6 +282,12 @@ class RosRobotClient(RobotClient):
             raise TimeoutError("ROS handshake timed out; command not sent")
         return self._rpc(operation, payload, timeout=remaining)
 
+    def motion(self, motion_id, *, cursor=None):
+        """Read motion status, or a bounded page of optional sequence evidence."""
+        if cursor is None:
+            return super().motion(motion_id)
+        return self._rpc("motion", dict(motion_id=motion_id, cursor=cursor))
+
     def query_state(self):
         """Read a fresh controller snapshot through ROS service during explicit recovery."""
         return self._request("GET", "state")

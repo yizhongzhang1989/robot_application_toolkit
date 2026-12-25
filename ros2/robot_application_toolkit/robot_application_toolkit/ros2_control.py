@@ -359,7 +359,7 @@ class Ros2ControlTransport:
                 ) = map(float, tool["orientation"])
                 self.tcp_tf.sendTransform(transform)
 
-    def trajectory(self, plan, tolerances, speed_tolerance, timeout):
+    def trajectory(self, plan, tolerances, speed_tolerance, timeout, *, feedback_callback=None):
         from builtin_interfaces.msg import Duration
         from control_msgs.msg import JointTolerance
         from trajectory_msgs.msg import JointTrajectoryPoint
@@ -396,7 +396,7 @@ class Ros2ControlTransport:
         ]
         ns = round(timeout * 1e9)
         goal.goal_time_tolerance = Duration(sec=ns // 10**9, nanosec=ns % 10**9)
-        handle = self.wait(self.action.send_goal_async(goal))
+        handle = self.wait(self.action.send_goal_async(goal, feedback_callback=feedback_callback))
         if not handle.accepted:
             raise RuntimeError(f"{self.trajectory_controller} rejected the goal")
         return handle, handle.get_result_async()

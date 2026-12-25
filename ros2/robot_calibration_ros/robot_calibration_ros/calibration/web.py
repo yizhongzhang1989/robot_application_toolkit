@@ -1,6 +1,7 @@
 """Local dashboard transport for the calibration node's shared operations."""
 
 import json
+import logging
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
@@ -13,6 +14,15 @@ class CalibrationWeb:
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *_):
                 pass
+
+            def failure(self, exc):
+                expected = isinstance(exc, (ValueError, KeyError, OSError, RuntimeError))
+                if not expected:
+                    logging.getLogger(__name__).exception("Dashboard request failed: %s", self.path)
+                self.send(
+                    409 if expected else 500,
+                    json.dumps({"error": str(exc) or type(exc).__name__}).encode(),
+                )
 
             def send(self, code, body, content_type="application/json"):
                 self.send_response(code)
@@ -30,9 +40,18 @@ class CalibrationWeb:
                 try:
                     path = urlsplit(self.path).path
                     result = console.get(root_path if path in {"/", "/devices"} else path)
-                    self.send(*(result or (404, b"{}", "application/json")))
-                except (ValueError, KeyError, OSError, RuntimeError) as exc:
-                    self.send(409, json.dumps({"error": str(exc)}).encode())
+                    self.send(
+                        *(
+                            result
+                            or (
+                                404,
+                                json.dumps({"error": "No dashboard resource: " + path}).encode(),
+                                "application/json",
+                            )
+                        )
+                    )
+                except Exception as exc:
+                    self.failure(exc)
 
             def do_POST(self):
                 try:
@@ -54,8 +73,8 @@ class CalibrationWeb:
                         raise ValueError("unknown acquisition request")
                     result = console.post(path, payload)
                     self.send(200, json.dumps(result, allow_nan=False).encode())
-                except (ValueError, KeyError, OSError, RuntimeError) as exc:
-                    self.send(409, json.dumps({"error": str(exc)}).encode())
+                except Exception as exc:
+                    self.failure(exc)
 
         self.server = ThreadingHTTPServer((host, port), Handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
